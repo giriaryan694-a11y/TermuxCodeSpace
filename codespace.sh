@@ -652,9 +652,9 @@ device_ipv4_records() {
 admin_panel_enabled() { [[ "$(cat "$META_DIR/admin.enabled" 2>/dev/null)" == "on" ]]; }
 
 ensure_admin_server_script() {
-    local marker="$BASE_DIR/.admin_server_v14"
+    local marker="$BASE_DIR/.admin_server_v15"
     if [[ -f "$ADMIN_SERVER_SCRIPT" && -f "$marker" ]]; then return 0; fi
-    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v14.
+    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v15.
     if [[ -f "$META_DIR/admin.pid" ]]; then
         stop_admin_panel >/dev/null 2>&1 || true
     fi
@@ -741,7 +741,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid
 <p class="muted" style="font-size:12px;line-height:1.5;margin:12px 0 0">The archived codeserver password is preserved. Existing codespace names are never overwritten. Only import archives you trust.</p></div>
 <div class="card"><div class="card-head"><div><h3>Saved exports</h3><p>Archives are stored privately on the phone and can be downloaded again to this device.</p></div><button class="small danger" onclick="deleteAllExports()">Delete all exports</button></div><div id="savedExports" class="table-wrap"><div class="empty">No saved exports yet.</div></div></div><div class="footer">Made By Aryan Giri | giriary694-a11y</div></div>
 <div id="page-logs" class="page hidden"><div class="page-head"><div><h2>Network logs</h2><p>HTTP requests and HTTPS CONNECT domains recorded by each codespace proxy.</p></div><button class="small" onclick="loadLogs()">↻ Refresh</button></div><div class="card"><div class="toolbar"><div class="field" style="min-width:220px"><label for="logSpace">Codespace</label><select id="logSpace"></select></div><div class="field"><label for="logLimit">Lines</label><select id="logLimit"><option>100</option><option selected>250</option><option>500</option></select></div><div style="align-self:end"><span id="logProxyStatus" class="pill off">Proxy off</span></div></div><pre class="log-box" id="logOutput">Choose a codespace to view its network log.</pre></div><div class="footer">Logs are per-codespace and stored locally on the phone.</div></div>
-<div id="page-terminal" class="page hidden"><div class="page-head"><div><h2>Browser terminal</h2><p>Interactive PRoot shell with ANSI rendering, cursor control, resize, selection and terminal keyboard handling.</p></div></div><div class="notice warn">PRoot is a userspace environment, not a hardened security boundary. The browser terminal runs commands inside the selected codespace with its configured mounts.</div><div class="card"><div class="toolbar"><div class="field" style="min-width:230px"><label for="terminalSpace">Codespace</label><select id="terminalSpace"></select></div><button class="primary" id="terminalConnect">Connect terminal</button><button class="small danger" id="terminalDisconnect" disabled>Disconnect</button><span class="pill off" id="terminalStatus">Disconnected</span></div><div class="terminal" style="margin-top:14px"><div class="terminal-top"><span id="terminalLabel">No active session</span><span id="terminalTransportLabel">xterm.js · PTY</span></div><div id="terminalMount" class="terminal-mount" aria-label="Interactive shell terminal"></div><div class="terminal-keybar" aria-label="Mobile terminal keys"><button type="button" data-terminal-key="CTRL">CTRL</button><button type="button" data-terminal-key="ESC">ESC</button><button type="button" data-terminal-key="TAB">TAB</button><button type="button" data-terminal-key="UP">↑</button><button type="button" data-terminal-key="DOWN">↓</button><button type="button" data-terminal-key="LEFT">←</button><button type="button" data-terminal-key="RIGHT">→</button><button type="button" data-terminal-key="HOME">HOME</button><button type="button" data-terminal-key="END">END</button><button type="button" data-terminal-key="PGUP">PGUP</button><button type="button" data-terminal-key="PGDN">PGDN</button></div></div><p class="muted" style="font-size:12px;margin:10px 2px 0">Tip: tap the terminal to focus it. Select text to copy; use the browser context menu or Ctrl+Shift+V to paste. On mobile, use the extra-key bar for Ctrl, Tab and arrows.</p></div><div class="footer">Terminal sessions close when you disconnect, sign out or the panel server stops.</div></div>
+<div id="page-terminal" class="page hidden"><div class="page-head"><div><h2>Browser terminal</h2><p>Interactive PRoot shell with ANSI rendering, cursor control, resize, selection and terminal keyboard handling.</p></div></div><div class="notice warn">PRoot is a userspace environment, not a hardened security boundary. The browser terminal runs commands inside the selected codespace with its configured mounts.</div><div class="card"><div class="toolbar"><div class="field" style="min-width:190px"><label for="terminalSpace">Codespace for new session</label><select id="terminalSpace"></select></div><button class="primary" id="terminalConnect">＋ New session</button><div class="field" style="min-width:190px"><label for="terminalSessionSelect">Active terminal session</label><select id="terminalSessionSelect"><option value="">No sessions</option></select></div><button class="small danger" id="terminalDisconnect" disabled>Close session</button><span class="pill off" id="terminalStatus">Disconnected</span></div><div class="terminal" style="margin-top:14px"><div class="terminal-top"><span id="terminalLabel">No active session</span><span id="terminalTransportLabel">xterm.js · PTY</span></div><div id="terminalMount" class="terminal-mount" aria-label="Interactive shell terminal"></div><div class="terminal-keybar" aria-label="Mobile terminal keys"><button type="button" data-terminal-key="CTRL" aria-pressed="false">CTRL</button><button type="button" data-terminal-key="ESC">ESC</button><button type="button" data-terminal-key="TAB">TAB</button><button type="button" data-terminal-key="UP">↑</button><button type="button" data-terminal-key="DOWN">↓</button><button type="button" data-terminal-key="LEFT">←</button><button type="button" data-terminal-key="RIGHT">→</button><button type="button" data-terminal-key="HOME">HOME</button><button type="button" data-terminal-key="END">END</button><button type="button" data-terminal-key="PGUP">PGUP</button><button type="button" data-terminal-key="PGDN">PGDN</button></div></div><p class="muted" style="font-size:12px;margin:10px 2px 0">Tap CTRL, then tap or type the next key (for example CTRL then C sends Ctrl+C). Switch sessions from the selector without terminating them. Close session kills its shell and child processes.</p></div><div class="footer">Up to 8 terminal sessions can be open at once. Sessions are restored after a browser refresh and closed on sign out or server shutdown.</div></div>
 <div id="page-settings" class="page hidden"><div class="page-head"><div><h2>Settings & credentials</h2><p>Control access to this LAN admin panel.</p></div></div><div class="card"><div class="card-head"><div><h3>Admin credential</h3><p>Generate a new random credential and revoke the current one.</p></div><span class="pill on">Protected</span></div><p class="muted" style="font-size:13px;line-height:1.6">The credential is stored in Termux's private app data with restrictive file permissions. Rotating it invalidates existing browser sessions and terminal sessions.</p><button class="danger" id="revokeAdmin">Revoke & generate new credential</button></div><div class="card"><h3 style="margin:0 0 10px">Network & transport</h3><p class="muted" style="font-size:13px;line-height:1.7;margin:0">Choose the network interface and HTTP or HTTPS mode from the Termux menu when enabling this panel. HTTP is plaintext: credentials, session cookies and terminal traffic are not encrypted, so use it only on a trusted private home network. For HTTPS, the panel uses a loopback HTTP backend and the <a href="https://github.com/giriaryan694-a11y/http2https" target="_blank" rel="noopener noreferrer">http2https</a> reverse proxy for browser-facing TLS. Do not expose either port through router forwarding or public Wi-Fi.</p></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
 </main></div></section>
 <div id="modal" class="modal-backdrop hidden"><div class="modal" id="modalContent"></div></div><div id="toast" class="toast hidden"></div>
@@ -752,15 +752,16 @@ let csrf='',spaces=[],viewHosts=[],termId='',termCursor=0,pollTimer=null,logTime
 let activeActionJobs=new Map(),lastActionJob=null;
 const autoDownloadExports=new Set(),startedDownloads=new Set(),startingDownloads=new Set(),localTransfers=new Map(),activeImportRequests=new Map();let serverTransferTasks=[];
 let terminal=null,fitAddon=null,terminalSocket=null,terminalTransport="none",terminalSendQueue=Promise.resolve(),terminalPendingInput="",terminalFlushTimer=null,terminalCtrlSticky=false,terminalManualClose=false,terminalResizeObserver=null;
+let terminalSessions=new Map(),terminalSessionsLoaded=false,terminalSessionsLoadPromise=null;
 const $=id=>document.getElementById(id);
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');setTimeout(()=>$('toast').classList.add('hidden'),3300)}
 function modal(title,body,buttons){$('modalContent').innerHTML=`<h3>${title}</h3>${body}<div class="modal-actions">${buttons}</div>`;$('modal').classList.remove('hidden')}
 function closeModal(){$('modal').classList.add('hidden')}
 async function api(path,options={}){const headers={'Content-Type':'application/json',...(options.headers||{})};if(csrf&&options.method&&options.method!=='GET')headers['X-CSRF-Token']=csrf;const res=await fetch(path,{credentials:'same-origin',...options,headers});let data={};try{data=await res.json()}catch{}if(res.status===401){showLogin();throw new Error(data.error||'Session expired')}if(!res.ok)throw new Error(data.error||`Request failed (${res.status})`);return data}
-function showLogin(){$('app').style.display='none';$('login').style.display='grid';csrf='';stopPolling();if(transferPollTimer){clearInterval(transferPollTimer);transferPollTimer=null;}}
+function showLogin(){$('app').style.display='none';$('login').style.display='grid';csrf='';stopPolling();terminalSessions.clear();terminalSessionsLoaded=false;terminalSessionsLoadPromise=null;termId='';if(transferPollTimer){clearInterval(transferPollTimer);transferPollTimer=null;}}
 function showApp(){$('login').style.display='none';$('app').style.display='block';}
-function showPage(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$('page-'+page).classList.remove('hidden');document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));if(page==='logs')loadLogs();if(page==='terminal')fillSpaceSelects();if(page==='transfers'){refreshTransfers();startTransferPolling();}}
+function showPage(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$('page-'+page).classList.remove('hidden');document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));if(page==='logs')loadLogs();if(page==='terminal'){fillSpaceSelects();restoreTerminalSessions()}if(page==='transfers'){refreshTransfers();startTransferPolling();}}
 async function init(){try{const s=await api('/api/session');if(s.authenticated){csrf=s.csrf;showApp();await loadState();await restoreActionJobs()}else showLogin()}catch{showLogin()}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({password:$('password').value})});csrf=d.csrf;$('password').value='';showApp();await loadState();await restoreActionJobs()}catch(err){$('loginError').textContent=err.message}});
 $('logoutBtn').onclick=async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}catch{}showLogin()};
@@ -816,7 +817,7 @@ function showSecret(title,secret,description){modal(title,`<p>${esc(description)
 async function copySecret(){try{await navigator.clipboard.writeText($('secretValue').textContent);toast('Credential copied')}catch{toast('Clipboard unavailable; select and copy it manually')}}
 $('logSpace').onchange=loadLogs;$('logLimit').onchange=loadLogs;
 async function loadLogs(){if(!$('logSpace').value){$('logOutput').textContent='No codespaces available.';return}try{const name=$('logSpace').value,limit=$('logLimit').value,d=await api(`/api/logs?name=${encodeURIComponent(name)}&limit=${limit}`);$('logOutput').textContent=d.lines||'No network activity logged yet.';$('logProxyStatus').textContent=d.proxy?'Proxy on':'Proxy off';$('logProxyStatus').className='pill '+(d.proxy?'on':'off');$('logOutput').scrollTop=$('logOutput').scrollHeight}catch(e){$('logOutput').textContent=e.message}}
-$('terminalConnect').onclick=()=>connectTerminal($('terminalSpace').value);$('terminalDisconnect').onclick=disconnectTerminal;
+$('terminalConnect').onclick=()=>connectTerminal($('terminalSpace').value);$('terminalDisconnect').onclick=disconnectTerminal;$('terminalSessionSelect').onchange=()=>activateTerminalSession($('terminalSessionSelect').value);
 function initTerminalUI(){
  if(terminal)return true;
  if(typeof window.Terminal==='undefined'||typeof window.FitAddon==='undefined'||!$('terminalMount')){
@@ -825,25 +826,85 @@ function initTerminalUI(){
  }
  terminal=new window.Terminal({cursorBlink:true,convertEol:false,scrollback:6000,allowProposedApi:false,fontSize:13,lineHeight:1.25,fontFamily:'ui-monospace, SFMono-Regular, Consolas, monospace',theme:{background:'#070c15',foreground:'#d7e5f7',cursor:'#62d6b1',selectionBackground:'#365b82',black:'#101827',red:'#ff7185',green:'#62d6b1',yellow:'#f2c36b',blue:'#7ba7ff',magenta:'#c89bff',cyan:'#66d9e8',white:'#d7e5f7',brightBlack:'#52627c',brightRed:'#ff8b9b',brightGreen:'#8ce7c8',brightYellow:'#ffda91',brightBlue:'#9bbcff',brightMagenta:'#d6b5ff',brightCyan:'#8cecf6',brightWhite:'#ffffff'}});
  fitAddon=new window.FitAddon.FitAddon();terminal.loadAddon(fitAddon);terminal.open($('terminalMount'));
- terminal.onData(data=>{if(terminalCtrlSticky&&data.length===1){const c=data.toLowerCase().charCodeAt(0);if(c>=97&&c<=122)data=String.fromCharCode(c-96);else if(data===' ')data='\0';terminalCtrlSticky=false;document.querySelector('[data-terminal-key="CTRL"]').classList.remove('active')}queueTerminalData(data)});
+ terminal.onData(data=>queueTerminalData(data));
  terminal.onResize(({cols,rows})=>{if(termId)queueTerminalResize(cols,rows)});
  terminalResizeObserver=new ResizeObserver(()=>{if(terminal&&$('page-terminal')&&!$('page-terminal').classList.contains('hidden')){try{fitAddon.fit()}catch{}}});terminalResizeObserver.observe($('terminalMount'));
  document.querySelectorAll('[data-terminal-key]').forEach(btn=>btn.addEventListener('click',()=>sendMobileTerminalKey(btn.dataset.terminalKey,btn)));
  return true;
 }
-function sendMobileTerminalKey(key,button){if(!terminal)return;const seq={ESC:'\x1b',TAB:'\t',UP:'\x1b[A',DOWN:'\x1b[B',LEFT:'\x1b[D',RIGHT:'\x1b[C',HOME:'\x1b[H',END:'\x1b[F',PGUP:'\x1b[5~',PGDN:'\x1b[6~'};if(key==='CTRL'){terminalCtrlSticky=!terminalCtrlSticky;button.classList.toggle('active',terminalCtrlSticky);terminal.focus();return}const value=seq[key];if(value)queueTerminalData(value);terminal.focus()}
-function openTerminalFor(name){showPage('terminal');$('terminalSpace').value=name;connectTerminal(name)}
-function terminalSocketUrl(id){const u=new URL('/ws/terminal',location.href);u.protocol=location.protocol==='https:'?'wss:':'ws:';u.searchParams.set('id',id);return u.toString()}
-function connectTerminalSocket(id){return new Promise((resolve,reject)=>{let settled=false;const ws=new WebSocket(terminalSocketUrl(id));ws.binaryType='arraybuffer';const timer=setTimeout(()=>{if(!settled){settled=true;try{ws.close()}catch{}reject(new Error('WebSocket handshake timed out'))}},2200);ws.onopen=()=>{if(settled)return;settled=true;clearTimeout(timer);terminalSocket=ws;terminalTransport='websocket';$('terminalTransportLabel').textContent='xterm.js · WebSocket · PTY';ws.send(JSON.stringify({type:'resize',cols:terminal.cols,rows:terminal.rows}));resolve(true)};ws.onmessage=event=>{if(!termId||terminalSocket!==ws)return;if(event.data instanceof ArrayBuffer)terminal.write(new Uint8Array(event.data));else if(typeof event.data==='string')terminal.write(event.data)};ws.onerror=()=>{if(!settled){settled=true;clearTimeout(timer);reject(new Error('WebSocket unavailable'))}};ws.onclose=()=>{if(terminalSocket===ws){terminalSocket=null;if(termId&&!terminalManualClose){$('terminalStatus').textContent='Terminal connection closed';$('terminalStatus').className='pill warn'}}};})}
-async function connectTerminal(name){if(!name){toast('Select a codespace');return}if(!initTerminalUI())return;await disconnectTerminal();terminal.clear();terminal.writeln('Connecting to '+name+'…');try{fitAddon.fit();const d=await api('/api/terminal/start',{method:'POST',body:JSON.stringify({name,cols:terminal.cols||100,rows:terminal.rows||28})});termId=d.id;termCursor=0;$('terminalLabel').textContent=`${name} · /root`;$('terminalStatus').textContent='Connected';$('terminalStatus').className='pill on';$('terminalDisconnect').disabled=false;terminal.focus();
- if(location.protocol==='http:'){try{await connectTerminalSocket(termId)}catch{terminalTransport='poll';$('terminalTransportLabel').textContent='xterm.js · HTTP fallback';terminal.writeln('\r\n[WebSocket unavailable; using authenticated HTTP input/output.]')}}else{terminalTransport='poll';$('terminalTransportLabel').textContent='xterm.js · HTTPS proxy fallback';terminal.writeln('\r\n[HTTPS proxy does not currently forward WebSocket upgrades; using authenticated HTTP input/output.]')}
- if(terminalTransport==='poll'){pollTimer=setInterval(pollTerminal,140);await pollTerminal();queueTerminalResize(terminal.cols,terminal.rows)}toast('Terminal connected')}catch(e){terminal.writeln('\r\n[Terminal error] '+e.message);$('terminalStatus').textContent='Error';$('terminalStatus').className='pill warn';toast(e.message)}}
-async function pollTerminal(){if(!termId||terminalTransport!=='poll')return;try{const d=await api(`/api/terminal/poll?id=${encodeURIComponent(termId)}&offset=${termCursor}`);if(d.output){terminal.write(d.output);termCursor=d.next}if(d.closed){terminal.writeln('\r\n[Shell exited]');$('terminalStatus').textContent='Exited';$('terminalStatus').className='pill off';stopPolling()}}catch(e){toast(e.message);stopPolling()}}
-function queueTerminalData(data){if(!termId||!data)return;if(terminalSocket&&terminalSocket.readyState===WebSocket.OPEN){terminalSocket.send(data);return}terminalPendingInput+=data;if(!terminalFlushTimer)terminalFlushTimer=setTimeout(flushTerminalInput,12)}
+function clearTerminalCtrl(){terminalCtrlSticky=false;const b=document.querySelector('[data-terminal-key="CTRL"]');if(b){b.classList.remove('active');b.setAttribute('aria-pressed','false')}}
+function applyTerminalCtrl(data){
+ if(!terminalCtrlSticky||!data)return data;
+ const chars=Array.from(data);const index=chars.findIndex(ch=>{const cp=ch.codePointAt(0);return cp>=0x20&&cp<=0x7e});
+ if(index<0){if(chars.length===1&&chars[0].codePointAt(0)<0x20)clearTerminalCtrl();return data}
+ const cp=chars[index].codePointAt(0);chars[index]=String.fromCharCode(cp===0x3f?0x7f:(cp&0x1f));clearTerminalCtrl();return chars.join('');
+}
+function sendMobileTerminalKey(key,button){if(!terminal)return;const seq={ESC:'\x1b',TAB:'\t',UP:'\x1b[A',DOWN:'\x1b[B',LEFT:'\x1b[D',RIGHT:'\x1b[C',HOME:'\x1b[H',END:'\x1b[F',PGUP:'\x1b[5~',PGDN:'\x1b[6~'};if(key==='CTRL'){terminalCtrlSticky=!terminalCtrlSticky;button.classList.toggle('active',terminalCtrlSticky);button.setAttribute('aria-pressed',String(terminalCtrlSticky));terminal.focus();return}const value=seq[key];if(value)queueTerminalData(value);terminal.focus()}
+async function openTerminalFor(name){showPage('terminal');$('terminalSpace').value=name;await restoreTerminalSessions();await connectTerminal(name)}
+function renderTerminalSessions(){
+ const select=$('terminalSessionSelect');if(!select)return;
+ const items=Array.from(terminalSessions.values());select.innerHTML=items.length?items.map((session,index)=>`<option value="${esc(session.id)}">${esc(session.name)} · Session ${index+1}${session.closed?' · exited':''}</option>`).join(''):'<option value="">No sessions</option>';
+ select.value=termId&&terminalSessions.has(termId)?termId:(items[0]?.id||'');
+ $('terminalConnect').disabled=items.length>=8||!!terminalSessionsLoadPromise;
+ $('terminalDisconnect').disabled=!termId||!terminalSessions.has(termId);
+}
+function restoreTerminalSessions(){
+ if(terminalSessionsLoaded)return Promise.resolve();
+ if(terminalSessionsLoadPromise)return terminalSessionsLoadPromise;
+ terminalSessionsLoadPromise=(async()=>{
+  try{
+   const d=await api('/api/terminal/list');terminalSessions.clear();
+   for(const item of (d.sessions||[]))terminalSessions.set(item.id,{id:item.id,name:item.name,cursor:0,closed:!!item.closed});
+   terminalSessionsLoaded=true;
+   const first=Array.from(terminalSessions.values()).find(x=>!x.closed)||Array.from(terminalSessions.values())[0];
+   if(first&&initTerminalUI())await activateTerminalSession(first.id);
+  }catch(e){terminalSessionsLoaded=false;if(!String(e.message).includes('Session expired'))toast(e.message)}
+  finally{terminalSessionsLoadPromise=null;renderTerminalSessions()}
+ })();
+ renderTerminalSessions();
+ return terminalSessionsLoadPromise;
+}
+async function detachTerminalTransport(){
+ stopPolling();
+ if(terminalFlushTimer){clearTimeout(terminalFlushTimer);terminalFlushTimer=null}
+ if(terminalPendingInput&&termId){const pending=terminalPendingInput;terminalPendingInput='';if(terminalSocket&&terminalSocket.readyState===WebSocket.OPEN){try{terminalSocket.send(pending)}catch{}}else{try{await api('/api/terminal/input',{method:'POST',body:JSON.stringify({id:termId,data:pending})})}catch{}}}
+ terminalManualClose=true;const ws=terminalSocket;terminalSocket=null;terminalTransport='none';if(ws){try{ws.close(1000,'switch terminal session')}catch{}}terminalManualClose=false;termId='';clearTerminalCtrl();
+}
+async function attachTerminalSession(session){
+ if(!session||!initTerminalUI())return;
+ await detachTerminalTransport();termId=session.id;termCursor=session.cursor||0;terminal.clear();fitAddon.fit();
+ $('terminalLabel').textContent=`${session.name} · /root`;$('terminalStatus').textContent=session.closed?'Exited':'Connecting';$('terminalStatus').className='pill '+(session.closed?'off':'warn');$('terminalTransportLabel').textContent='xterm.js · PTY';renderTerminalSessions();terminal.focus();
+ if(session.closed){terminalTransport='poll';await pollTerminal();$('terminalStatus').textContent='Exited';$('terminalStatus').className='pill off';renderTerminalSessions();return}
+ try{if(location.protocol==='http:'){await connectTerminalSocket(termId)}else{throw new Error('Use authenticated HTTP polling behind the HTTPS proxy')}}catch{terminalTransport='poll';$('terminalTransportLabel').textContent='xterm.js · HTTP polling';}
+ if(terminalTransport==='poll'){pollTimer=setInterval(pollTerminal,140);await pollTerminal();queueTerminalResize(terminal.cols,terminal.rows)}
+ $('terminalStatus').textContent='Connected';$('terminalStatus').className='pill on';$('terminalDisconnect').disabled=false;renderTerminalSessions();
+}
+async function activateTerminalSession(id){const session=terminalSessions.get(id);if(!session)return;try{await attachTerminalSession(session)}catch(e){toast(e.message)}}
+async function connectTerminal(name){
+ if(!name){toast('Select a codespace');return}
+ if(terminalSessions.size>=8){toast('Terminal session limit reached (8)');return}
+ if(!initTerminalUI())return;
+ const previousId=termId;await detachTerminalTransport();terminal.clear();terminal.writeln('Opening a new session in '+name+'…');
+ try{
+  fitAddon.fit();const d=await api('/api/terminal/start',{method:'POST',body:JSON.stringify({name,cols:terminal.cols||100,rows:terminal.rows||28})});
+  const session={id:d.id,name:d.name||name,cursor:0,closed:false};terminalSessions.set(session.id,session);terminalSessionsLoaded=true;renderTerminalSessions();await attachTerminalSession(session);toast(`New terminal session opened for ${name}`)
+ }catch(e){terminal.writeln('\r\n[Terminal error] '+e.message);$('terminalStatus').textContent='Error';$('terminalStatus').className='pill warn';renderTerminalSessions();if(previousId&&terminalSessions.has(previousId))await activateTerminalSession(previousId);toast(e.message)}
+}
+function terminalSocketUrl(id,offset=0){const u=new URL('/ws/terminal',location.href);u.protocol=location.protocol==='https:'?'wss:':'ws:';u.searchParams.set('id',id);u.searchParams.set('offset',String(offset));return u.toString()}
+async function connectTerminalSocket(id){return new Promise((resolve,reject)=>{let settled=false;const ws=new WebSocket(terminalSocketUrl(id,termCursor));ws.binaryType='arraybuffer';const timer=setTimeout(()=>{if(!settled){settled=true;try{ws.close()}catch{}reject(new Error('WebSocket handshake timed out'))}},2200);ws.onopen=()=>{if(settled)return;settled=true;clearTimeout(timer);terminalSocket=ws;terminalTransport='websocket';$('terminalTransportLabel').textContent='xterm.js · WebSocket · PTY';ws.send(JSON.stringify({type:'resize',cols:terminal.cols,rows:terminal.rows}));resolve(true)};ws.onmessage=event=>{if(!termId||terminalSocket!==ws)return;if(event.data instanceof ArrayBuffer)terminal.write(new Uint8Array(event.data));else if(typeof event.data==='string')terminal.write(event.data)};ws.onerror=()=>{if(!settled){settled=true;clearTimeout(timer);reject(new Error('WebSocket unavailable'))}};ws.onclose=()=>{if(terminalSocket===ws){terminalSocket=null;if(termId&&!terminalManualClose){$('terminalStatus').textContent='Terminal connection closed';$('terminalStatus').className='pill warn'}}};})}
+async function pollTerminal(){if(!termId||terminalTransport!=='poll')return;try{const d=await api(`/api/terminal/poll?id=${encodeURIComponent(termId)}&offset=${termCursor}`);if(d.output){terminal.write(d.output);termCursor=d.next;const session=terminalSessions.get(termId);if(session)session.cursor=termCursor}if(d.closed){const session=terminalSessions.get(termId);if(session)session.closed=true;terminal.writeln('\r\n[Shell exited]');$('terminalStatus').textContent='Exited';$('terminalStatus').className='pill off';stopPolling();renderTerminalSessions()}}catch(e){toast(e.message);stopPolling()}}
+function queueTerminalData(data){if(!termId||!data)return;data=applyTerminalCtrl(data);if(terminalSocket&&terminalSocket.readyState===WebSocket.OPEN){terminalSocket.send(data);return}terminalPendingInput+=data;if(!terminalFlushTimer)terminalFlushTimer=setTimeout(flushTerminalInput,12)}
 async function flushTerminalInput(){terminalFlushTimer=null;const id=termId;if(!id||!terminalPendingInput)return;const chars=Array.from(terminalPendingInput);const batch=chars.slice(0,8000).join('');terminalPendingInput=chars.slice(8000).join('');try{await api('/api/terminal/input',{method:'POST',body:JSON.stringify({id,data:batch})})}catch(e){toast(e.message)}if(terminalPendingInput&&!terminalFlushTimer)terminalFlushTimer=setTimeout(flushTerminalInput,0)}
 function queueTerminalResize(cols,rows){if(!termId||!cols||!rows)return;cols=Math.max(20,Math.min(240,cols|0));rows=Math.max(5,Math.min(100,rows|0));if(terminalSocket&&terminalSocket.readyState===WebSocket.OPEN){terminalSocket.send(JSON.stringify({type:'resize',cols,rows}));return}const id=termId;api('/api/terminal/resize',{method:'POST',body:JSON.stringify({id,cols,rows})}).catch(()=>{})}
 function stopPolling(){if(pollTimer)clearInterval(pollTimer);pollTimer=null}
-async function disconnectTerminal(){stopPolling();if(terminalFlushTimer){clearTimeout(terminalFlushTimer);terminalFlushTimer=null}terminalPendingInput='';terminalManualClose=true;const id=termId;termId='';const ws=terminalSocket;terminalSocket=null;terminalTransport='none';if(ws){try{ws.close(1000,'user disconnect')}catch{}}if(id){try{await api('/api/terminal/stop',{method:'POST',body:JSON.stringify({id})})}catch{}}terminalManualClose=false;$('terminalStatus').textContent='Disconnected';$('terminalStatus').className='pill off';$('terminalDisconnect').disabled=true;if(terminalCtrlSticky){terminalCtrlSticky=false;const b=document.querySelector('[data-terminal-key="CTRL"]');if(b)b.classList.remove('active')}}
+async function disconnectTerminal(){
+ const id=termId;if(!id){$('terminalStatus').textContent='Disconnected';$('terminalStatus').className='pill off';$('terminalDisconnect').disabled=true;return}
+ await detachTerminalTransport();
+ try{await api('/api/terminal/stop',{method:'POST',body:JSON.stringify({id})})}catch(e){toast(e.message)}
+ terminalSessions.delete(id);clearTerminalCtrl();renderTerminalSessions();
+ const next=Array.from(terminalSessions.values())[0];if(next){await attachTerminalSession(next)}else{terminal.clear();$('terminalLabel').textContent='No active session';$('terminalTransportLabel').textContent='xterm.js · PTY';$('terminalStatus').textContent='Disconnected';$('terminalStatus').className='pill off';$('terminalDisconnect').disabled=true}
+ toast('Terminal session closed; its process tree was terminated')
+}
 $('revokeAdmin').onclick=()=>modal('Revoke admin credential',`<p>This invalidates the current panel password, all browser sessions, and active browser terminals. A new random credential will be generated.</p>`,`<button onclick="closeModal()">Cancel</button><button class="danger" onclick="rotateAdmin()">Revoke credential</button>`);
 async function rotateAdmin(){closeModal();try{const d=await api('/api/revoke-admin',{method:'POST',body:'{}'});showLogin();modal('New admin credential',`<p>Old sessions and terminal sessions have been revoked. Save this new credential.</p><div class="secret" id="secretValue">${esc(d.password)}</div>`,`<button class="primary" onclick="copySecret()">Copy credential</button><button onclick="closeModal()">Close</button>`)}catch(e){toast(e.message)}}
 $('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeModal()});
@@ -1501,20 +1562,105 @@ class PanelState:
             quota_mode = "soft"
         return {"name": name, "running": running, "proxy": proxy, "netmode": read("netmode", "open"), "port": read("port"), "quota": int(quota), "quota_mode": quota_mode}
 
+    @staticmethod
+    def _terminal_descendants(root_pid):
+        children = {}
+        start_times = {}
+        try:
+            entries = list(Path("/proc").iterdir())
+        except OSError:
+            return []
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            try:
+                raw = (entry / "stat").read_text(encoding="ascii")
+                fields = raw[raw.rfind(")") + 2:].split()
+                if len(fields) < 20:
+                    continue
+                pid = int(entry.name)
+                ppid = int(fields[1])
+                children.setdefault(ppid, []).append(pid)
+                start_times[pid] = fields[19]
+            except (OSError, ValueError, IndexError):
+                continue
+        ordered = []
+        stack = [(int(root_pid), False)]
+        while stack:
+            pid, visited = stack.pop()
+            if visited:
+                if pid != root_pid:
+                    ordered.append((pid, start_times.get(pid, "")))
+                continue
+            stack.append((pid, True))
+            for child in children.get(pid, []):
+                stack.append((child, False))
+        return ordered
+
+    @staticmethod
+    def _terminal_session_members(session_id):
+        members = []
+        try:
+            entries = list(Path("/proc").iterdir())
+        except OSError:
+            return members
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            try:
+                raw = (entry / "stat").read_text(encoding="ascii")
+                fields = raw[raw.rfind(")") + 2:].split()
+                if len(fields) < 20:
+                    continue
+                pid = int(entry.name)
+                sid = int(fields[3])
+                if sid == int(session_id):
+                    members.append((pid, fields[19]))
+            except (OSError, ValueError, IndexError):
+                continue
+        return members
+
+    @staticmethod
+    def _signal_terminal_descendant(pid, start_time, sig):
+        try:
+            raw = (Path("/proc") / str(pid) / "stat").read_text(encoding="ascii")
+            fields = raw[raw.rfind(")") + 2:].split()
+            if len(fields) < 20 or (start_time and fields[19] != start_time):
+                return
+            os.kill(pid, sig)
+        except (OSError, ValueError, IndexError):
+            pass
+
     def close_terminal(self, terminal_id):
         term = self.terminals.pop(terminal_id, None)
         if not term:
             return
         proc = term.get("proc")
-        try:
-            if proc and proc.poll() is None:
-                os.killpg(proc.pid, signal.SIGTERM)
+        if proc:
+            leader_running = proc.poll() is None
+            descendants = self._terminal_descendants(proc.pid) if leader_running else []
+            members = self._terminal_session_members(proc.pid)
+            targets = {pid: started for pid, started in descendants + members if pid != os.getpid() and (not leader_running or pid != proc.pid)}
+            for pid, started in targets.items():
+                self._signal_terminal_descendant(pid, started, signal.SIGTERM)
+            if leader_running:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except (OSError, ProcessLookupError):
+                    pass
                 try:
                     proc.wait(timeout=1.2)
                 except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-        except (OSError, ProcessLookupError):
-            pass
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (OSError, ProcessLookupError):
+                        pass
+                    try:
+                        proc.wait(timeout=1.0)
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass
+            for pid, started in targets.items():
+                self._signal_terminal_descendant(pid, started, signal.SIGKILL)
         try:
             os.close(term["master"])
         except OSError:
@@ -1892,6 +2038,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         q = urllib.parse.parse_qs(parsed.query)
         tid = (q.get("id") or [""])[0]
+        try:
+            output_offset = max(0, int((q.get("offset") or [0])[0]))
+        except (TypeError, ValueError):
+            output_offset = 0
         with STATE.lock:
             term = STATE.terminals.get(tid)
             if not term or term.get("owner") != sid:
@@ -1908,7 +2058,6 @@ class Handler(BaseHTTPRequestHandler):
         sock = self.connection
         sock.settimeout(0.05)
         recv_buffer = bytearray()
-        output_offset = 0
         fragment_opcode = None
         fragment_payload = bytearray()
         try:
@@ -2255,6 +2404,15 @@ class Handler(BaseHTTPRequestHandler):
                 content = ""
             self.send_json(200, {"lines": content, "proxy": STATE.space_state(name)["proxy"]})
             return
+        if parsed.path == "/api/terminal/list":
+            with STATE.lock:
+                sessions = [
+                    {"id": tid, "name": term.get("name", ""), "started": term.get("started", 0), "closed": term["proc"].poll() is not None}
+                    for tid, term in STATE.terminals.items() if term.get("owner") == auth[0]
+                ]
+            sessions.sort(key=lambda item: float(item.get("started", 0)))
+            self.send_json(200, {"sessions": sessions})
+            return
         if parsed.path == "/api/terminal/poll":
             q = urllib.parse.parse_qs(parsed.query)
             tid = (q.get("id") or [""])[0]
@@ -2522,12 +2680,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "Unknown codespace"})
                 return
             with STATE.lock:
-                owned = [tid for tid, t in STATE.terminals.items() if t.get("owner") == auth[0]]
-                if owned:
-                    self.send_json(409, {"error": "Disconnect your current terminal first"})
-                    return
                 if len(STATE.terminals) >= MAX_TERMINALS:
-                    self.send_json(429, {"error": "Terminal session limit reached"})
+                    self.send_json(429, {"error": "Terminal session limit reached (8)"})
                     return
             try:
                 STATE.run_action("prepare-terminal", name, timeout=90)
