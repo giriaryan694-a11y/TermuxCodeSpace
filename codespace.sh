@@ -652,9 +652,9 @@ device_ipv4_records() {
 admin_panel_enabled() { [[ "$(cat "$META_DIR/admin.enabled" 2>/dev/null)" == "on" ]]; }
 
 ensure_admin_server_script() {
-    local marker="$BASE_DIR/.admin_server_v12"
+    local marker="$BASE_DIR/.admin_server_v14"
     if [[ -f "$ADMIN_SERVER_SCRIPT" && -f "$marker" ]]; then return 0; fi
-    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v12.
+    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v14.
     if [[ -f "$META_DIR/admin.pid" ]]; then
         stop_admin_panel >/dev/null 2>&1 || true
     fi
@@ -798,12 +798,13 @@ function makeTransferId(){try{return Array.from(crypto.getRandomValues(new Uint8
 function formatBytes(n){n=Number(n)||0;if(n<1024)return `${n} B`;const units=['KB','MB','GB','TB'];let i=-1;do{n/=1024;i++}while(n>=1024&&i<units.length-1);return `${n.toFixed(n>=100?0:1)} ${units[i]}`}
 function setImportFile(file){if(!file)return;if(!/\.(tar\.gz|tgz)$/i.test(file.name)){toast('Choose a .tar.gz or .tgz archive');return}const input=$('transferImportFile');const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;$('selectedImportFile').innerHTML=`<span class="file-chip">${esc(file.name)} · ${formatBytes(file.size)}</span>`;if(!$('transferImportName').value){$('transferImportName').value=file.name.replace(/\.(tar\.gz|tgz)$/i,'').replace(/[^A-Za-z0-9_-]/g,'-').slice(0,48)}}
 (function initImportDrop(){const zone=$('importDropZone');if(!zone)return;['dragenter','dragover'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();e.stopPropagation();zone.classList.add('drag-over')}));['dragleave','dragend'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove('drag-over')}));zone.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();zone.classList.remove('drag-over');setImportFile(e.dataTransfer.files&&e.dataTransfer.files[0])});$('transferImportFile').addEventListener('change',e=>setImportFile(e.target.files&&e.target.files[0]));})();
-function renderProgress(t){const hasPct=t.progress!==null&&t.progress!==undefined&&Number.isFinite(Number(t.progress));const pct=hasPct?Math.max(0,Math.min(100,Number(t.progress))):null;const detail=t.type==='export'&&t.stage==='compressing'?`${esc(t.stage_label||'Compressing archive')} · ${formatBytes(t.bytes_written||0)} written`:t.type==='download'&&t.bytes_total?`${formatBytes(t.bytes_done||0)} / ${formatBytes(t.bytes_total)}`:t.type==='import'&&t.bytes_total&&t.stage==='uploading'?`${formatBytes(t.bytes_done||0)} / ${formatBytes(t.bytes_total)}`:t.type==='import'&&t.extract_total?`${formatBytes(t.extract_done||0)} / ${formatBytes(t.extract_total)} extracted`:esc(t.stage_label||t.stage||'Working');const active=['running','queued'].includes(t.status);const cancelLabel=t.type==='export'?'Stop':'Cancel';const controls=active&&(t.type==='export'||t.type==='import')?`<button class="small danger" onclick="cancelTransfer('${esc(t.id)}','${esc(t.type)}')">${cancelLabel}</button>`:'';const pill=t.status==='complete'?'on':['failed','cancelled'].includes(t.status)?'warn':'off';return `<div class="transfer-item"><div class="transfer-top"><div class="transfer-name">${esc(t.name||'Transfer')} · ${esc(t.type||'job')}</div><div style="display:flex;align-items:center;gap:8px"><span class="pill ${pill}">${esc(t.status||'running')}</span>${controls}</div></div><div class="transfer-detail">${detail}${t.error?` · ${esc(t.error)}`:''}</div><div class="progress-track"><div class="progress-fill ${pct===null?'indeterminate':''}" ${pct===null?'':`style="width:${pct}%"`}></div></div><div class="progress-meta"><span>${esc(t.stage_label||t.stage||'Working')}</span><span>${pct===null?'In progress':`${Math.round(pct)}%`}</span></div></div>`}
+function renderProgress(t){const hasPct=t.progress!==null&&t.progress!==undefined&&Number.isFinite(Number(t.progress));const pct=hasPct?Math.max(0,Math.min(100,Number(t.progress))):null;const detail=t.type==='export'&&t.stage==='compressing'?`${esc(t.stage_label||'Compressing archive')} · ${formatBytes(t.bytes_written||0)} written`:t.type==='download'&&t.bytes_total?`${formatBytes(t.bytes_done||0)} / ${formatBytes(t.bytes_total)}`:t.type==='import'&&t.bytes_total&&t.stage==='uploading'?`${formatBytes(t.bytes_done||0)} / ${formatBytes(t.bytes_total)}`:t.type==='import'&&t.extract_total?`${formatBytes(t.extract_done||0)} / ${formatBytes(t.extract_total)} extracted`:esc(t.stage_label||t.stage||'Working');const active=['running','queued'].includes(t.status);const cancelLabel=t.type==='export'?'Stop':'Cancel';let controls='';if(active&&(t.type==='export'||t.type==='import'))controls=`<button class="small danger" onclick="cancelTransfer('${esc(t.id)}','${esc(t.type)}')">${cancelLabel}</button>`;else if(t.status==='cancelling')controls='<button class="small" disabled>Stopping…</button>';else if(t.type==='import'&&t.status==='failed')controls=`<button class="small danger" onclick="deleteFailedImport('${esc(t.id)}')">Delete failed import</button>`;const pill=t.status==='complete'?'on':['failed','cancelled'].includes(t.status)?'warn':'off';return `<div class="transfer-item"><div class="transfer-top"><div class="transfer-name">${esc(t.name||'Transfer')} · ${esc(t.type||'job')}</div><div style="display:flex;align-items:center;gap:8px"><span class="pill ${pill}">${esc(t.status||'running')}</span>${controls}</div></div><div class="transfer-detail">${detail}${t.error?` · ${esc(t.error)}`:''}</div><div class="progress-track"><div class="progress-fill ${pct===null?'indeterminate':''}" ${pct===null?'':`style="width:${pct}%"`}></div></div><div class="progress-meta"><span>${esc(t.stage_label||t.stage||'Working')}</span><span>${pct===null?'In progress':`${Math.round(pct)}%`}</span></div></div>`}
 function renderActiveTransfers(){const activeMap=new Map(serverTransferTasks.filter(t=>['running','queued','cancelling','failed','cancelled'].includes(t.status)).map(t=>[t.id,t]));for(const [id,t] of localTransfers)activeMap.set(id,t);const active=Array.from(activeMap.values());$('activeTransfers').innerHTML=active.length?active.map(renderProgress).join(''):'<div class=\"empty\">No active transfers.</div>'}
 async function refreshTransfers(){try{const d=await api('/api/transfers');const tasks=d.tasks||[],exports=d.exports||[];serverTransferTasks=tasks;for(const t of tasks){if(t.type==='download'&&(t.status==='complete'||t.status==='failed')&&t.export_id)startingDownloads.delete(t.export_id)}renderActiveTransfers();const rows=exports.filter(x=>x.status==='complete'||x.status==='failed').map(x=>`<tr><td><div class=\"space-name\">${esc(x.name)}</div><div class=\"space-port\">${esc(x.created_label||'Saved archive')} · ${x.status==='complete'?formatBytes(x.size_bytes||0):esc(x.error||'Export interrupted')}</div></td><td><span class=\"pill ${x.status==='complete'?'on':'warn'}\">${x.status==='complete'?'Ready':'Failed'}</span></td><td><div class=\"export-actions\">${x.status==='complete'?`<button class=\"small primary\" onclick=\"downloadSavedExport('${esc(x.id)}','${esc(x.name)}')\">↓ Download</button>`:'<span class=\"muted\">Run export again</span>'}</div></td></tr>`).join('');$('savedExports').innerHTML=rows?`<table><thead><tr><th>Codespace archive</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`:'<div class=\"empty\">No completed exports yet. Export a codespace to keep a downloadable archive here.</div>';for(const t of tasks){if(t.type==='export'&&t.status==='complete'&&autoDownloadExports.has(t.id)&&!startedDownloads.has(t.id)){autoDownloadExports.delete(t.id);startedDownloads.add(t.id);downloadSavedExport(t.id,t.name)}}const transferBusy=tasks.some(t=>t.status==='running'||t.status==='queued')||autoDownloadExports.size||startingDownloads.size||localTransfers.size;const transferPageOpen=!$('page-transfers').classList.contains('hidden');if(!transferBusy&&!transferPageOpen&&transferPollTimer){clearInterval(transferPollTimer);transferPollTimer=null}}catch(e){if(!String(e.message).includes('Session expired'))toast(e.message)}}
 function startTransferPolling(){if(!transferPollTimer)transferPollTimer=setInterval(refreshTransfers,1000)}
 async function importSpace(){const file=$('transferImportFile').files[0],name=$('transferImportName').value.trim();if(!file){toast('Choose or drop an archive first');return}if(!/^[A-Za-z0-9_-]{1,48}$/.test(name)){toast('Use 1–48 letters, numbers, _ or -');return}const id=makeTransferId(),xhr=new XMLHttpRequest();const local={id,type:'import',name,status:'running',stage:'uploading',stage_label:'Uploading archive',progress:0,bytes_done:0,bytes_total:file.size,cancelRequested:false,xhr};localTransfers.set(id,local);activeImportRequests.set(id,xhr);startTransferPolling();$('startImportBtn').disabled=true;refreshTransfers();xhr.open('POST','/api/import');xhr.withCredentials=true;xhr.setRequestHeader('Content-Type','application/gzip');xhr.setRequestHeader('X-CSRF-Token',csrf);xhr.setRequestHeader('X-Codespace-Name',name);xhr.setRequestHeader('X-Transfer-ID',id);xhr.upload.onprogress=e=>{if(e.lengthComputable){local.progress=Math.round(e.loaded/e.total*60);local.bytes_done=e.loaded;local.bytes_total=e.total;local.stage='uploading';local.stage_label='Uploading archive';refreshLocalTransferView()}};xhr.upload.onload=()=>{localTransfers.delete(id);refreshTransfers()};xhr.onload=async()=>{let d={};try{d=JSON.parse(xhr.responseText||'{}')}catch{}localTransfers.delete(id);activeImportRequests.delete(id);$('startImportBtn').disabled=false;if(xhr.status===401){showLogin();toast(d.error||'Session expired');return}if(xhr.status<200||xhr.status>=300){toast(d.error||`Import failed (${xhr.status})`);refreshTransfers();return}await loadState();await refreshTransfers();$('transferImportFile').value='';$('transferImportName').value='';$('selectedImportFile').innerHTML='';toast(`${name} imported. Original password preserved.`)};xhr.onerror=()=>{localTransfers.delete(id);activeImportRequests.delete(id);$('startImportBtn').disabled=false;toast('Import connection failed. Check the network and refresh transfer status.');refreshTransfers()};xhr.onabort=()=>{localTransfers.delete(id);activeImportRequests.delete(id);$('startImportBtn').disabled=false;toast(local.cancelRequested?'Import cancellation requested.':'Import upload was aborted.');refreshTransfers()};xhr.send(file)}
 async function cancelTransfer(id,type){const label=type==='export'?'Stop this export?':'Cancel this import?';const detail=type==='export'?'The partial archive will be removed. A previously running codespace will be restarted when possible.':'The upload/extraction will stop and temporary files will be removed.';if(!confirm(`${label}\n\n${detail}`))return;try{await api('/api/transfer/cancel',{method:'POST',body:JSON.stringify({id})});const local=localTransfers.get(id);if(local){local.cancelRequested=true;local.status='cancelling';local.stage_label='Cancellation requested'}const xhr=activeImportRequests.get(id);if(xhr){try{xhr.abort()}catch{}activeImportRequests.delete(id)}refreshLocalTransferView();startTransferPolling();await refreshTransfers();toast(type==='export'?'Export stop requested.':'Import cancellation requested.')}catch(e){toast(e.message)}}
+async function deleteFailedImport(id){if(!confirm('Delete this failed import from transfer history? Any partial files are cleaned up by the import failure handler; existing codespaces will not be touched.'))return;try{await api('/api/transfer/delete-failed-import',{method:'POST',body:JSON.stringify({id})});await refreshTransfers();toast('Failed import removed.')}catch(e){toast(e.message)}}
 async function deleteAllExports(){if(!confirm('Permanently delete all saved export archives from phone storage? Active exports will be left alone. This cannot be undone.'))return;try{const d=await api('/api/exports/delete-all',{method:'POST',body:'{}'});await refreshTransfers();toast(`Deleted ${d.deleted||0} saved export(s), freed ${formatBytes(d.bytes_freed||0)}.`)}catch(e){toast(e.message)}}
 function refreshLocalTransferView(){renderActiveTransfers()}
 async function downloadExport(name){if(!confirm(`Export ${name} as a private .tar.gz archive? It contains the codespace filesystem and code-server password.`))return;try{const d=await api('/api/export',{method:'POST',body:JSON.stringify({name})});if(d.id)autoDownloadExports.add(d.id);showPage('transfers');startTransferPolling();await refreshTransfers();toast(`Export queued for ${name}. It will download automatically when compression finishes.`)}catch(e){toast(e.message)}}
@@ -989,6 +990,17 @@ class PanelState:
             except OSError:
                 pass
         return True, "Cancellation requested"
+
+    def delete_failed_import(self, transfer_id):
+        with self.lock:
+            task = self.transfer_tasks.get(transfer_id)
+            if not task or task.get("type") != "import":
+                return False, "Import record not found"
+            if task.get("status") != "failed":
+                return False, "Only failed imports can be removed"
+            self.transfer_tasks.pop(transfer_id, None)
+            self.transfer_controls.pop(transfer_id, None)
+        return True, "Failed import removed from transfer history"
 
     def import_name_reserved(self, name):
         with self.lock:
@@ -1559,6 +1571,17 @@ def _ensure_real_directories(root, parts):
     return current
 
 
+def _symlink_stays_inside_rootfs(member_path, linkname, root_name):
+    """Check a guest-rooted symlink without following it on the Termux host."""
+    if not isinstance(linkname, str) or not linkname or "\x00" in linkname or "\\" in linkname:
+        return False
+    if linkname.startswith("/"):
+        resolved = posixpath.normpath(posixpath.join(root_name, linkname.lstrip("/")))
+    else:
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(member_path), linkname))
+    return resolved.startswith(root_name + "/")
+
+
 def extract_codespace_archive(archive_path, staging_dir, progress_callback=None, cancel_check=None):
     """Validate and extract the existing CLI .tar.gz format without following archive symlinks."""
     staging_dir = Path(staging_dir)
@@ -1656,6 +1679,8 @@ def extract_codespace_archive(archive_path, staging_dir, progress_callback=None,
                     target.mkdir(mode=member.mode & 0o777 or 0o755)
                 directory_modes.append((target, member.mode & 0o1777 or 0o755))
             elif member.issym():
+                if rel == original_name + "/usr/bin/sudo" and not _symlink_stays_inside_rootfs(rel, member.linkname, original_name):
+                    raise ValueError("Archive has a sudo symlink that escapes its rootfs")
                 if target.exists() or target.is_symlink():
                     raise ValueError("Archive contains duplicate filesystem entries")
                 os.symlink(member.linkname, target)
@@ -1712,7 +1737,10 @@ def extract_codespace_archive(archive_path, staging_dir, progress_callback=None,
             if target.exists() or target.is_symlink():
                 if not stat.S_ISDIR(target.lstat().st_mode):
                     raise ValueError("Archive has an unsafe rootfs path: " + rel)
-        for rel in ("etc/machine-id", "usr/sbin/policy-rc.d", "usr/bin/sudo", "root/.local/share/code-server/User/settings.json", "root/.config/code-server/config.yaml"):
+        # usr/bin/sudo may be a valid rootfs-local symlink in customized images.
+        # Its target is checked during extraction, and the host-side finalizer
+        # deliberately does not chmod through that symlink.
+        for rel in ("etc/machine-id", "usr/sbin/policy-rc.d", "root/.local/share/code-server/User/settings.json", "root/.config/code-server/config.yaml"):
             target = root_dir / rel
             if target.is_symlink():
                 raise ValueError("Archive has an unsafe rootfs file: " + rel)
@@ -2311,6 +2339,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(409, {"error": message})
                 return
             self.send_json(202, {"ok": True, "id": transfer_id, "status": "cancelling", "message": message})
+            return
+
+        if parsed.path == "/api/transfer/delete-failed-import":
+            transfer_id = str(body.get("id", ""))
+            if not re.fullmatch(r"[a-f0-9]{24}", transfer_id):
+                self.send_json(400, {"error": "Invalid transfer identifier"})
+                return
+            ok, message = STATE.delete_failed_import(transfer_id)
+            if not ok:
+                self.send_json(409, {"error": message})
+                return
+            self.send_json(200, {"ok": True, "id": transfer_id, "message": message})
             return
 
         if parsed.path == "/api/exports/delete-all":
@@ -4969,7 +5009,7 @@ prepare_codespace_rootfs() {
     repair_usrmerge_symlinks "$rootfs"
     [[ -s "$rootfs/etc/machine-id" ]] || echo "$(cat /proc/sys/kernel/random/uuid | tr -d '-')" > "$rootfs/etc/machine-id"
     [[ -f "$rootfs/usr/sbin/policy-rc.d" ]] || { printf "%s\n" "#!/bin/sh" "exit 101" > "$rootfs/usr/sbin/policy-rc.d"; chmod +x "$rootfs/usr/sbin/policy-rc.d"; }
-    [[ -f "$rootfs/usr/bin/sudo" ]] && chmod u+s "$rootfs/usr/bin/sudo" 2>/dev/null || true
+    [[ ! -L "$rootfs/usr/bin/sudo" && -f "$rootfs/usr/bin/sudo" ]] && chmod u+s "$rootfs/usr/bin/sudo" 2>/dev/null || true
     force_https_apt_sources "$rootfs"
 }
 
