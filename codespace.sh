@@ -652,9 +652,9 @@ device_ipv4_records() {
 admin_panel_enabled() { [[ "$(cat "$META_DIR/admin.enabled" 2>/dev/null)" == "on" ]]; }
 
 ensure_admin_server_script() {
-    local marker="$BASE_DIR/.admin_server_v11"
+    local marker="$BASE_DIR/.admin_server_v12"
     if [[ -f "$ADMIN_SERVER_SCRIPT" && -f "$marker" ]]; then return 0; fi
-    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v11.
+    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v12.
     if [[ -f "$META_DIR/admin.pid" ]]; then
         stop_admin_panel >/dev/null 2>&1 || true
     fi
@@ -721,6 +721,9 @@ button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid
 @media(max-width:900px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:1fr}aside{display:flex;gap:5px;overflow:auto;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line);position:sticky;top:70px;background:#0b1020;z-index:4}.nav-label{display:none}.nav{white-space:nowrap;width:auto;margin:0}.nav .ico{display:none}main{padding:22px 16px}}@media(max-width:560px){.topbar{padding:0 14px}.lan-tag{display:none}main{padding:18px 12px}.stats{gap:9px}.stat{padding:13px}.stat .value{font-size:23px}.page-head{align-items:flex-start;flex-direction:column}.card{padding:14px}.terminal-mount{height:52vh;min-height:300px}.terminal-output{height:320px}}
 .action-activity{position:relative;border-color:#38516f}.action-activity .card-head{margin-bottom:10px}.action-job{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.action-job:first-of-type{border-top:0;padding-top:0;margin-top:0}.action-job-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.action-job-name{font-size:13px;font-weight:750;overflow-wrap:anywhere}.action-job-detail{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0}.action-job-error{font-size:12px;line-height:1.5;color:#ff9aa8;overflow-wrap:anywhere}.action-job .progress-track{margin-top:9px}.action-job .progress-meta{align-items:center}.actions button:disabled{opacity:.48;cursor:wait;transform:none}
 @media(max-width:560px){#spacesTable table,#overviewSpaces table{min-width:0;width:100%;table-layout:fixed}#spacesTable thead,#overviewSpaces thead{display:none}#spacesTable tbody,#overviewSpaces tbody,#spacesTable tr,#overviewSpaces tr,#spacesTable td,#overviewSpaces td{display:block;width:100%}#spacesTable tr,#overviewSpaces tr{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:#0e192b}#spacesTable td,#overviewSpaces td{padding:8px 2px;border-bottom:1px solid #202d43}#spacesTable td:last-child,#overviewSpaces td:last-child{border-bottom:0}#spacesTable td:nth-child(2)::before,#overviewSpaces td:nth-child(2)::before{content:"Status";display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.7px;margin-bottom:5px}#spacesTable td:nth-child(3)::before,#overviewSpaces td:nth-child(3)::before{content:"Network";display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.7px;margin-bottom:5px}#spacesTable td:nth-child(4)::before,#overviewSpaces td:nth-child(4)::before{content:"Controls";display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.7px;margin-bottom:7px}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.actions button,.actions a.small{min-width:0;justify-content:center;text-align:center;min-height:38px;white-space:normal;overflow-wrap:anywhere}.action-job-top{align-items:flex-start}.action-activity .card-head{align-items:flex-start}}
+
+.action-steps{display:grid;grid-template-columns:repeat(var(--step-count,4),minmax(0,1fr));gap:5px;margin:13px 0 8px}.action-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;text-align:center;color:var(--muted);font-size:10px;line-height:1.25}.action-step:not(:last-child)::after{content:"";position:absolute;top:10px;left:calc(50% + 13px);width:calc(100% - 22px);height:2px;background:#30415b}.action-step.done:not(:last-child)::after{background:var(--accent)}.action-step-dot{width:21px;height:21px;display:grid;place-items:center;border:2px solid #40516c;border-radius:50%;background:#111a2c;color:#91a0b8;font-size:11px;font-weight:800;z-index:1}.action-step.done{color:var(--accent)}.action-step.done .action-step-dot{background:#12332e;border-color:var(--accent);color:var(--accent)}.action-step.current{color:#f2d59a;font-weight:700}.action-step.current .action-step-dot{border-color:var(--amber);color:var(--amber);animation:action-pulse 1.35s ease-in-out infinite}.action-step.failed{color:#ff9aa8}.action-step.failed .action-step-dot{border-color:var(--red);color:var(--red)}@keyframes action-pulse{0%,100%{box-shadow:0 0 0 0 #f2c36b00}50%{box-shadow:0 0 0 5px #f2c36b22}}.action-view{display:inline-flex;align-items:center;justify-content:center;margin-top:10px;text-decoration:none;font-weight:750}.action-job{padding-bottom:4px}
+@media(max-width:560px){.action-steps{gap:2px}.action-step{font-size:9px}.action-step:not(:last-child)::after{left:calc(50% + 11px);width:calc(100% - 18px)}.action-step-dot{width:19px;height:19px}}
 </style>
 </head><body>
 <section id="login"><div class="login-card"><div class="brand"><div class="brand-mark">TS</div><div><h1>TermuxCodeSpace</h1><p>LOCAL ADMIN CONSOLE</p></div></div><h2>Admin sign in</h2><p class="muted" style="font-size:13px">Enter the randomly generated panel credential shown in Termux.</p><form id="loginForm"><label for="password">Admin credential</label><input id="password" type="password" autocomplete="current-password" required autofocus><button class="primary" type="submit">Unlock dashboard</button></form><div class="error" id="loginError"></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div></section>
@@ -758,21 +761,25 @@ async function api(path,options={}){const headers={'Content-Type':'application/j
 function showLogin(){$('app').style.display='none';$('login').style.display='grid';csrf='';stopPolling();if(transferPollTimer){clearInterval(transferPollTimer);transferPollTimer=null;}}
 function showApp(){$('login').style.display='none';$('app').style.display='block';}
 function showPage(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$('page-'+page).classList.remove('hidden');document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));if(page==='logs')loadLogs();if(page==='terminal')fillSpaceSelects();if(page==='transfers'){refreshTransfers();startTransferPolling();}}
-async function init(){try{const s=await api('/api/session');if(s.authenticated){csrf=s.csrf;showApp();await loadState()}else showLogin()}catch{showLogin()}}
-$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({password:$('password').value})});csrf=d.csrf;$('password').value='';showApp();await loadState()}catch(err){$('loginError').textContent=err.message}});
+async function init(){try{const s=await api('/api/session');if(s.authenticated){csrf=s.csrf;showApp();await loadState();await restoreActionJobs()}else showLogin()}catch{showLogin()}}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({password:$('password').value})});csrf=d.csrf;$('password').value='';showApp();await loadState();await restoreActionJobs()}catch(err){$('loginError').textContent=err.message}});
 $('logoutBtn').onclick=async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}catch{}showLogin()};
 document.querySelectorAll('.nav').forEach(n=>n.onclick=()=>showPage(n.dataset.page));
 function codespaceViewHref(s){if(!s.running)return '';const port=Number(s.port);if(!Number.isInteger(port)||port<1||port>65535)return '';let host=window.location.hostname;const localHost=!host||host==='localhost'||host==='::1'||host==='127.0.0.1'||host.startsWith('127.');if(localHost)host=viewHosts.find(x=>/^\d{1,3}(?:\.\d{1,3}){3}$/.test(x))||'';if(!host)return '';const authority=host.includes(':')?`[${host}]`:host;return `http://${authority}:${port}/`}
 function actionForSpace(name){return Array.from(activeActionJobs.values()).find(job=>job.name===name)||null}
-function spaceRow(s){const job=actionForSpace(s.name);const busy=!!job;let status=s.running?'<span class="pill on">Running</span>':'<span class="pill off">Stopped</span>';let primaryLabel=s.running?'Stop':'Start';let primaryAction=s.running?'stop':'start';if(job){const labels={start:'Starting…',create:'Creating…',stop:'Stopping…',delete:'Deleting…',revoke:'Updating…',proxy:'Updating…',restrict:'Updating…',quota:'Updating…'};status=`<span class="pill warn">${esc(labels[job.action]||'Working…')}</span>`;primaryLabel=labels[job.action]||'Working…'}const proxy=s.proxy?'<span class="pill on">Proxy on</span>':'<span class="pill off">Proxy off</span>';const net=s.netmode==='restricted'?'Restricted':'Open';const quota=s.quota>0?`${s.quota} MB (${s.quota_mode||'soft'})`:`Unlimited (${s.quota_mode||'soft'})`;const viewHref=codespaceViewHref(s);const viewAction=viewHref?`<a class="small primary" href="${esc(viewHref)}" target="_blank" rel="noopener noreferrer">View ↗</a>`:'';const lock=busy?'disabled':'';const primaryButton=busy?`<button class="small" disabled>${esc(primaryLabel)}</button>`:`<button class="small" onclick="spaceAction('${esc(s.name)}','${primaryAction}')">${primaryLabel}</button>`;return `<tr><td><div class="space-name">${esc(s.name)}</div><div class="space-port">Port ${esc(s.port||'—')} · ${esc(quota)}</div></td><td>${status}</td><td>${proxy}<div class="space-port">${net} network mode</div></td><td><div class="actions">${viewAction}${primaryButton}<button class="small" ${lock} onclick="showPage('logs');$('logSpace').value='${esc(s.name)}';loadLogs()">Logs</button><button class="small" ${lock} onclick="openTerminalFor('${esc(s.name)}')">CLI</button><button class="small" ${lock} onclick="openDomainPolicy('${esc(s.name)}')">Policy</button><button class="small" ${lock} onclick="toggleRestrict('${esc(s.name)}')">${s.netmode==='restricted'?'Open mode':'Restrict'}</button><button class="small" ${lock} onclick="toggleProxy('${esc(s.name)}')">Proxy ${s.proxy?'off':'on'}</button><button class="small" ${lock} onclick="openQuota('${esc(s.name)}')">Quota</button><button class="small" ${lock} onclick="downloadExport('${esc(s.name)}')">Export</button><button class="small" ${lock} onclick="revealSpacePassword('${esc(s.name)}')">Password</button><button class="small" ${lock} onclick="spaceAction('${esc(s.name)}','revoke')">Revoke</button><button class="small danger" ${lock} onclick="deleteSpace('${esc(s.name)}')">Delete</button></div></td></tr>`}
+function spaceRow(s){const job=actionForSpace(s.name);const busy=!!job;let status=s.running?'<span class="pill on">Running</span>':'<span class="pill off">Stopped</span>';let primaryLabel=s.running?'Stop':'Start';let primaryAction=s.running?'stop':'start';if(job){const labels={creating:'Creating…',created:'Created · starting…',preparing:'Preparing…',starting:'Starting…',ready:'Live…',stopping:'Stopping…',deleting:'Removing…',verifying:'Verifying…'};status=`<span class="pill warn">${esc(labels[job.stage]||'Working…')}</span>`;primaryLabel=labels[job.stage]||'Working…'}const proxy=s.proxy?'<span class="pill on">Proxy on</span>':'<span class="pill off">Proxy off</span>';const net=s.netmode==='restricted'?'Restricted':'Open';const quota=s.quota>0?`${s.quota} MB (${s.quota_mode||'soft'})`:`Unlimited (${s.quota_mode||'soft'})`;const viewHref=busy?'':codespaceViewHref(s);const viewAction=viewHref?`<a class="small primary" href="${esc(viewHref)}" target="_blank" rel="noopener noreferrer">View ↗</a>`:'';const lock=busy?'disabled':'';const primaryButton=busy?`<button class="small" disabled>${esc(primaryLabel)}</button>`:`<button class="small" onclick="spaceAction('${esc(s.name)}','${primaryAction}')">${primaryLabel}</button>`;return `<tr><td><div class="space-name">${esc(s.name)}</div><div class="space-port">Port ${esc(s.port||'—')} · ${esc(quota)}</div></td><td>${status}</td><td>${proxy}<div class="space-port">${net} network mode</div></td><td><div class="actions">${viewAction}${primaryButton}<button class="small" ${lock} onclick="showPage('logs');$('logSpace').value='${esc(s.name)}';loadLogs()">Logs</button><button class="small" ${lock} onclick="openTerminalFor('${esc(s.name)}')">CLI</button><button class="small" ${lock} onclick="openDomainPolicy('${esc(s.name)}')">Policy</button><button class="small" ${lock} onclick="toggleRestrict('${esc(s.name)}')">${s.netmode==='restricted'?'Open mode':'Restrict'}</button><button class="small" ${lock} onclick="toggleProxy('${esc(s.name)}')">Proxy ${s.proxy?'off':'on'}</button><button class="small" ${lock} onclick="openQuota('${esc(s.name)}')">Quota</button><button class="small" ${lock} onclick="downloadExport('${esc(s.name)}')">Export</button><button class="small" ${lock} onclick="revealSpacePassword('${esc(s.name)}')">Password</button><button class="small" ${lock} onclick="spaceAction('${esc(s.name)}','revoke')">Revoke</button><button class="small danger" ${lock} onclick="deleteSpace('${esc(s.name)}')">Delete</button></div></td></tr>`}
 async function loadState(){try{const d=await api('/api/state');spaces=d.spaces||[];viewHosts=Array.isArray(d.view_hosts)?d.view_hosts:[];$('statTotal').textContent=spaces.length;$('statRunning').textContent=spaces.filter(s=>s.running).length;$('statProxy').textContent=spaces.filter(s=>s.proxy).length;const html=spaces.length?`<table><thead><tr><th>Codespace</th><th>Status</th><th>Network</th><th>Actions</th></tr></thead><tbody>${spaces.map(spaceRow).join('')}</tbody></table>`:'<div class="empty">No codespaces yet. Create your first environment.</div>';$('spacesTable').innerHTML=html;$('overviewSpaces').innerHTML=spaces.length?`<table><thead><tr><th>Codespace</th><th>Status</th><th>Network</th><th>Actions</th></tr></thead><tbody>${spaces.slice(0,5).map(spaceRow).join('')}</tbody></table>`:'<div class="empty">No environments found.</div>';fillSpaceSelects()}catch(e){toast(e.message)}}
 function fillSpaceSelects(){for(const id of ['logSpace','terminalSpace']){const el=$(id),old=el.value;el.innerHTML=spaces.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('');if(spaces.some(s=>s.name===old))el.value=old}}
-function renderActionActivity(){const panel=$('actionActivity');if(!panel)return;const jobs=Array.from(activeActionJobs.values());if(!jobs.length&&lastActionJob)jobs.push(lastActionJob);if(!jobs.length){panel.classList.add('hidden');panel.innerHTML='';return}const html=jobs.slice(-4).map(job=>{const terminal=['complete','failed'].includes(job.status);const pill=job.status==='complete'?'on':job.status==='failed'?'warn':'warn';const label=job.status==='complete'?'Completed':job.status==='failed'?'Failed':job.status==='queued'?'Queued':'In progress';const percent=job.status==='complete'?'style="width:100%"':'';const progress=terminal?`<div class="progress-fill" ${percent}></div>`:'<div class="progress-fill indeterminate"></div>';return `<div class="action-job"><div class="action-job-top"><div class="action-job-name">${esc((job.action||'Action').toUpperCase())} · ${esc(job.name||'codespace')}</div><span class="pill ${pill}">${label}</span></div><p class="action-job-detail">${esc(job.stage_label||'Waiting for backend…')}</p>${job.status==='failed'?`<p class="action-job-error">${esc(job.error||'The backend operation failed.')}</p>`:`<div class="progress-track">${progress}</div>`}${terminal&&job.message?`<p class="action-job-detail">${esc(job.message)}</p>`:''}</div>`}).join('');panel.innerHTML=`<div class="card-head"><div><h3>Backend activity</h3><p>Live status reported by the Termux backend</p></div><button class="small quiet" onclick="dismissActionActivity()">Dismiss</button></div>${html}`;panel.classList.remove('hidden')}
+function actionFlow(job){const flows={create:[['creating','Create'],['created','Created'],['starting','Start'],['complete','Live']],start:[['preparing','Prepare'],['starting','Start'],['complete','Live']],stop:[['stopping','Stop'],['complete','Stopped']],delete:[['stopping','Stop'],['deleting','Remove'],['complete','Deleted']]};return flows[job.action]||[]}
+function actionStepIndex(job,flow){if(job.status==='complete')return flow.length-1;let stage=job.status==='failed'?(job.failed_from_stage||job.stage):job.stage;let index=flow.findIndex(step=>step[0]===stage);if(index<0&&['readiness','ready'].includes(stage))index=flow.findIndex(step=>step[0]==='starting');if(index<0&&stage==='verifying')index=job.action==='delete'?1:0;return Math.max(0,index)}
+function actionViewHref(job){if(!['create','start'].includes(job.action))return '';const port=Number(job.port||spaces.find(s=>s.name===job.name)?.port);if(!Number.isInteger(port)||port<1||port>65535)return '';let host=location.hostname;if(!host||host==='localhost'||host==='::1'||host==='127.0.0.1'||host.startsWith('127.'))host=viewHosts.find(x=>/^\d{1,3}(?:\.\d{1,3}){3}$/.test(x))||'';if(!host)return '';const authority=host.includes(':')?`[${host}]`:host;return `http://${authority}:${port}/`}
+async function restoreActionJobs(){try{const d=await api('/api/action/jobs');const jobs=Array.isArray(d.jobs)?d.jobs:[];activeActionJobs.clear();const active=jobs.filter(job=>!['complete','failed'].includes(job.status));for(const job of active)activeActionJobs.set(job.id,job);lastActionJob=jobs.filter(job=>['complete','failed'].includes(job.status)).slice(-1)[0]||null;await loadState();renderActionActivity();for(const job of active)pollActionJob(job.id)}catch(e){if(!String(e.message).includes('Session expired'))toast(e.message)}}
+function renderActionActivity(){const panel=$('actionActivity');if(!panel)return;const jobs=Array.from(activeActionJobs.values());if(lastActionJob&&!jobs.some(job=>job.id===lastActionJob.id))jobs.push(lastActionJob);if(!jobs.length){panel.classList.add('hidden');panel.innerHTML='';return}const html=jobs.slice(-4).map(job=>{const terminal=['complete','failed'].includes(job.status);const pill=job.status==='failed'?'warn':job.status==='complete'?'on':'warn';const labels={creating:'Creating',created:'Created',preparing:'Preparing',starting:'Starting',ready:'Live',stopping:'Stopping',deleting:'Removing',verifying:'Verifying',complete:job.action==='create'||job.action==='start'?'Live':job.action==='stop'?'Stopped':job.action==='delete'?'Deleted':'Completed'};const label=job.status==='failed'?'Failed':labels[job.stage]||(job.status==='queued'?'Queued':'Working');const flow=actionFlow(job);const current=flow.length?actionStepIndex(job,flow):-1;const steps=flow.length?`<div class="action-steps" style="--step-count:${flow.length}">${flow.map((step,index)=>{const done=job.status==='complete'||index<current;const active=!terminal&&index===current;const failed=job.status==='failed'&&index===current;return `<div class="action-step ${done?'done':''} ${active?'current':''} ${failed?'failed':''}"><span class="action-step-dot">${done?'✓':index+1}</span><span>${esc(step[1])}</span></div>`}).join('')}</div>`:'';const progress=terminal?'':`<div class="progress-track"><div class="progress-fill indeterminate"></div></div>`;const viewHref=job.status==='complete'?actionViewHref(job):'';const view=viewHref?`<a class="small primary action-view" href="${esc(viewHref)}" target="_blank" rel="noopener noreferrer">View codespace ↗</a>`:'';return `<div class="action-job"><div class="action-job-top"><div class="action-job-name">${esc((job.action||'Action').toUpperCase())} · ${esc(job.name||'codespace')}</div><span class="pill ${pill}">${label}</span></div><p class="action-job-detail">${esc(job.stage_label||'Waiting for backend…')}</p>${steps}${progress}${job.status==='failed'?`<p class="action-job-error">${esc(job.error||'The backend operation failed.')}</p>`:''}${terminal&&job.message?`<p class="action-job-detail">${esc(job.message)}</p>`:''}${view}</div>`}).join('');panel.innerHTML=`<div class="card-head"><div><h3>Backend activity</h3><p>Live process stages from the Termux backend</p></div><button class="small quiet" onclick="dismissActionActivity()">Dismiss</button></div>${html}`;panel.classList.remove('hidden')}
 function dismissActionActivity(){lastActionJob=null;if(!activeActionJobs.size)renderActionActivity()}
-function trackActionJob(job){activeActionJobs.set(job.id,job);lastActionJob=job;renderActionActivity();loadState();pollActionJob(job.id)}
-async function pollActionJob(id){while(activeActionJobs.has(id)){try{const job=await api(`/api/action/status?id=${encodeURIComponent(id)}`);activeActionJobs.set(id,job);lastActionJob=job;renderActionActivity();if(['complete','failed'].includes(job.status)){activeActionJobs.delete(id);lastActionJob=job;renderActionActivity();await loadState();if(job.password)showSecret(`${job.name} ${job.action==='create'?'created':'credential rotated'}`,job.password,job.action==='create'?`Code-server URL: http://${location.hostname}:${job.port}\nSave this credential. It is stored privately on the phone.`:'Code-server and recovery manager now use this new credential.');toast(job.message||(job.status==='complete'?'Action completed':job.error||'Action failed'));return}}catch(e){if(String(e.message).includes('Session expired')||!csrf){activeActionJobs.delete(id);renderActionActivity();return}if(String(e.message).includes('Action not found')){lastActionJob={...(activeActionJobs.get(id)||{}),status:'failed',stage_label:'Backend no longer has this job',error:e.message};activeActionJobs.delete(id);renderActionActivity();toast(e.message);return}lastActionJob={...(activeActionJobs.get(id)||{}),stage_label:'Connection interrupted; retrying backend status…'};renderActionActivity()}await new Promise(resolve=>setTimeout(resolve,1100))}}
+function trackActionJob(job){activeActionJobs.set(job.id,job);lastActionJob=null;renderActionActivity();loadState();pollActionJob(job.id)}
+async function pollActionJob(id){while(activeActionJobs.has(id)){try{const job=await api(`/api/action/status?id=${encodeURIComponent(id)}`);activeActionJobs.set(id,job);lastActionJob=null;renderActionActivity();if(['complete','failed'].includes(job.status)){activeActionJobs.delete(id);lastActionJob=job;renderActionActivity();await loadState();if(job.password)showSecret(`${job.name} ${job.action==='create'?'created':'credential rotated'}`,job.password,job.action==='create'?`Code-server URL: http://${location.hostname}:${job.port}\nSave this credential. It is stored privately on the phone.`:'Code-server and recovery manager now use this new credential.');toast(job.message||(job.status==='complete'?'Action completed':job.error||'Action failed'));return}}catch(e){if(String(e.message).includes('Session expired')||!csrf){activeActionJobs.delete(id);renderActionActivity();return}if(String(e.message).includes('Action not found')){lastActionJob={...(activeActionJobs.get(id)||{}),status:'failed',stage_label:'Backend no longer has this job',error:e.message};activeActionJobs.delete(id);renderActionActivity();toast(e.message);return}const current=activeActionJobs.get(id);if(current){activeActionJobs.set(id,{...current,stage_label:'Connection interrupted; retrying backend status…'});renderActionActivity()}}await new Promise(resolve=>setTimeout(resolve,1100))}}
 async function submitSpaceAction(payload){const d=await api('/api/action',{method:'POST',body:JSON.stringify(payload)});if(!d.id)throw new Error('Backend did not return an action ID');trackActionJob(d)}
-async function spaceAction(name,action,extra={}){if(actionForSpace(name)){toast(`${name} already has an operation in progress`);return}const labels={revoke:'Rotating codespace credential…',start:`Starting ${name}…`,stop:`Stopping ${name}…`,delete:`Deleting ${name}…`,proxy:`Updating ${name} proxy…`,restrict:`Updating ${name} network mode…`,quota:`Saving ${name} quota…`};toast(labels[action]||`Updating ${name}…`);try{await submitSpaceAction({action,name,...extra})}catch(e){toast(e.message)}}
+async function spaceAction(name,action,extra={}){if(actionForSpace(name)){toast(`Live status for ${name} is shown in Backend activity`);return}try{await submitSpaceAction({action,name,...extra})}catch(e){toast(e.message)}}
 async function toggleProxy(name){const s=spaces.find(x=>x.name===name);if(!s)return;await spaceAction(name,'proxy',{enabled:s.proxy?'off':'on'})}
 async function toggleRestrict(name){const s=spaces.find(x=>x.name===name);if(!s)return;await spaceAction(name,'restrict',{mode:s.netmode==='restricted'?'open':'restricted'})}
 async function openDomainPolicy(name){try{const d=await api(`/api/policy?name=${encodeURIComponent(name)}`);renderDomainPolicy(d)}catch(e){toast(e.message)}}
@@ -803,7 +810,7 @@ async function downloadExport(name){if(!confirm(`Export ${name} as a private .ta
 function downloadSavedExport(id,name){if(startingDownloads.has(id))return;startingDownloads.add(id);const transferId=makeTransferId(),url=`/api/exports/download?id=${encodeURIComponent(id)}&transfer_id=${encodeURIComponent(transferId)}`;const a=document.createElement('a');a.href=url;a.download=`${name}.tar.gz`;a.style.display='none';document.body.appendChild(a);a.click();a.remove();startTransferPolling();refreshTransfers();setTimeout(()=>startingDownloads.delete(id),120000)}
 
 function openCreate(){modal('Create codespace',`<div class="field"><label>Name</label><input id="newName" maxlength="48" placeholder="my-project" pattern="[A-Za-z0-9_-]+"></div><div class="field"><label>Storage quota (MB, 0 = unlimited)</label><input id="newQuota" type="number" min="0" max="100000" value="0"></div><p>A fresh Ubuntu clone will be created and started automatically. The generated code-server credential is shown once.</p>`,`<button onclick="closeModal()">Cancel</button><button class="primary" onclick="createSpace()">Create & start</button>`)}
-async function createSpace(){const name=$('newName').value.trim(),quota=Number($('newQuota').value||0);if(!/^[A-Za-z0-9_-]{1,48}$/.test(name)){toast('Use 1–48 letters, numbers, _ or -');return}if(!Number.isInteger(quota)||quota<0||quota>100000){toast('Invalid quota');return}closeModal();toast(`Creating ${name}…`);try{await submitSpaceAction({action:'create',name,quota})}catch(e){toast(e.message)}}
+async function createSpace(){const name=$('newName').value.trim(),quota=Number($('newQuota').value||0);if(!/^[A-Za-z0-9_-]{1,48}$/.test(name)){toast('Use 1–48 letters, numbers, _ or -');return}if(!Number.isInteger(quota)||quota<0||quota>100000){toast('Invalid quota');return}closeModal();try{await submitSpaceAction({action:'create',name,quota})}catch(e){toast(e.message)}}
 function showSecret(title,secret,description){modal(title,`<p>${esc(description).replace(/\n/g,'<br>')}</p><div class="secret" id="secretValue">${esc(secret)}</div><p class="muted">Copy this now. The old credential has been revoked.</p>`,`<button onclick="closeModal()">Close</button><button class="primary" onclick="copySecret()">Copy credential</button>`)}
 async function copySecret(){try{await navigator.clipboard.writeText($('secretValue').textContent);toast('Credential copied')}catch{toast('Clipboard unavailable; select and copy it manually')}}
 $('logSpace').onchange=loadLogs;$('logLimit').onchange=loadLogs;
@@ -1310,6 +1317,17 @@ class PanelState:
                 return None
             return {key: value for key, value in job.items() if key != "owner"}
 
+    def list_action_jobs(self, owner):
+        now = time.time()
+        with self.lock:
+            jobs = [
+                dict(job) for job in self.action_jobs.values()
+                if job.get("owner") == owner
+                and (job.get("status") not in {"complete", "failed"} or now - float(job.get("updated", now)) <= 1800)
+            ]
+        jobs.sort(key=lambda item: float(item.get("created", 0)))
+        return [{key: value for key, value in job.items() if key not in {"owner", "password"}} for job in jobs]
+
     def update_action_job(self, job_id, **updates):
         with self.lock:
             job = self.action_jobs.get(job_id)
@@ -1321,32 +1339,53 @@ class PanelState:
     def run_action_job(self, job_id, action, name, values, timeout):
         proc = None
         try:
-            self.update_action_job(job_id, status="running", stage="running")
+            initial = {
+                "create": ("creating", "Creating codespace · cloning Ubuntu and applying configuration…"),
+                "start": ("preparing", "Preparing filesystem, network and proxy…"),
+                "stop": ("stopping", "Stopping code-server and releasing resources…"),
+                "delete": ("stopping", "Stopping code-server before removing files…"),
+            }.get(action, ("updating", "Applying the requested change…"))
+            self.update_action_job(job_id, status="running", stage=initial[0], stage_label=initial[1])
             if action in {"delete", "stop", "revoke"}:
                 self.close_space_terminals(name)
             command = ["bash", self.script, "--admin-action", action, name, *[str(value) for value in values]]
             with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
                 proc = subprocess.Popen(command, stdout=log, stderr=log, text=True, env=os.environ.copy(), start_new_session=True)
                 started = time.time()
-                last_label = ""
+                last_stage_label = initial
                 while proc.poll() is None:
                     elapsed = time.time() - started
                     if elapsed > timeout:
                         self.terminate_process(proc)
                         raise RuntimeError(f"{action.title()} operation timed out after {int(timeout)} seconds")
-                    label = ""
+                    stage, label = initial
+                    rootfs = self.spaces / name
+                    port_file = self.meta / f"{name}.port"
+                    pass_file = self.meta / f"{name}.pass"
                     if action in {"start", "create"}:
-                        if self.code_server_responding(name):
-                            label = "Code-server is responding; finishing startup checks…"
-                        elif self.space_state(name).get("running"):
-                            label = "Code-server process launched; waiting for its web endpoint…"
-                    elif action == "stop" and not self.space_state(name).get("running"):
-                        label = "Process stopped; verifying cleanup…"
-                    elif action == "delete" and not (self.spaces / name).exists():
-                        label = "Filesystem removed; verifying stored metadata…"
-                    if label and label != last_label:
-                        last_label = label
-                        self.update_action_job(job_id, stage="verifying", stage_label=label)
+                        running = self.space_state(name).get("running")
+                        responding = self.code_server_responding(name) if port_file.is_file() else False
+                        if action == "create" and not (rootfs.exists() and port_file.is_file() and pass_file.is_file()):
+                            stage, label = "creating", "Creating codespace · cloning Ubuntu and applying configuration…"
+                        elif action == "create" and not running and not responding:
+                            stage, label = "created", "Codespace created · launching code-server…"
+                        elif responding:
+                            stage, label = "ready", "Code-server is live · finishing startup checks…"
+                        elif running:
+                            stage, label = "starting", "Code-server process is live · waiting for the browser endpoint…"
+                        elif action == "start":
+                            stage, label = "preparing", "Preparing filesystem, network and proxy…"
+                    elif action == "stop":
+                        if not self.space_state(name).get("running"):
+                            stage, label = "verifying", "Process stopped · verifying the web endpoint and cleanup…"
+                    elif action == "delete":
+                        if not self.space_state(name).get("running"):
+                            stage, label = "deleting", "Codespace stopped · removing its filesystem and metadata…"
+                        if not rootfs.exists():
+                            stage, label = "deleting", "Filesystem removed · verifying stored metadata…"
+                    if label != last_stage_label:
+                        last_stage_label = label
+                        self.update_action_job(job_id, stage=stage, stage_label=label)
                     time.sleep(0.35)
                 if proc.returncode != 0:
                     log.seek(0, 2)
@@ -1358,12 +1397,13 @@ class PanelState:
             if action in {"start", "create"}:
                 port_path = self.meta / f"{name}.port"
                 port = port_path.read_text(encoding="utf-8").strip() if port_path.exists() else "unknown"
-                self.update_action_job(job_id, stage="readiness", stage_label=f"Waiting for code-server to answer on port {port}…")
+                self.update_action_job(job_id, stage="starting", stage_label=f"Starting code-server · checking port {port}…")
                 deadline = time.time() + 60
                 ready = False
                 while time.time() < deadline:
                     if self.code_server_responding(name):
                         ready = True
+                        self.update_action_job(job_id, stage="ready", stage_label="Code-server is live · browser endpoint responded.")
                         break
                     time.sleep(0.5)
                 if not ready:
@@ -1401,22 +1441,25 @@ class PanelState:
                     "delete": "Codespace deleted; its filesystem is no longer present.",
                     "revoke": "Codespace credential rotated.",
                 }.get(action, "Action completed.")
-            result = {"status": "complete", "stage": "complete", "stage_label": message, "progress": 100, "message": message, "error": ""}
+            complete_label = "Ready · code-server is live." if action in {"create", "start"} else message
+            result = {"status": "complete", "stage": "complete", "stage_label": complete_label, "progress": 100, "message": message, "error": ""}
             if action in {"create", "revoke"}:
                 pass_file = self.meta / f"{name}.pass"
-                port_file = self.meta / f"{name}.port"
                 if not pass_file.is_file():
                     raise RuntimeError("The action completed, but the codespace credential file is missing.")
                 result["password"] = pass_file.read_text(encoding="utf-8").strip()
-                if action == "create":
-                    result["port"] = port_file.read_text(encoding="utf-8").strip() if port_file.exists() else ""
+            if action in {"create", "start"}:
+                port_file = self.meta / f"{name}.port"
+                result["port"] = port_file.read_text(encoding="utf-8").strip() if port_file.exists() else ""
             self.update_action_job(job_id, **result)
         except Exception as exc:
-            self.update_action_job(job_id, status="failed", stage="failed", stage_label=f"{action.title()} failed", progress=None, error=str(exc)[:1800], message="")
+            with self.lock:
+                current = self.action_jobs.get(job_id, {})
+                failed_from_stage = current.get("stage", "")
+            self.update_action_job(job_id, status="failed", stage="failed", failed_from_stage=failed_from_stage, stage_label=f"{action.title()} failed", progress=None, error=str(exc)[:1800], message="")
         finally:
             with self.lock:
                 self.active_action_names.discard(name)
-
     def space_state(self, name):
         pidfile = self.meta / f"{name}.pid"
         running = False
@@ -2075,6 +2118,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         auth = self.require_auth()
         if not auth:
+            return
+        if parsed.path == "/api/action/jobs":
+            self.send_json(200, {"jobs": STATE.list_action_jobs(auth[0])})
             return
         if parsed.path == "/api/action/status":
             q = urllib.parse.parse_qs(parsed.query)
