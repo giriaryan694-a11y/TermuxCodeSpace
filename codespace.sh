@@ -33,6 +33,8 @@ PORT_RANGE_START=2000
 PORT_RANGE_END=3000
 PROXY_PORT_RANGE_START=8000
 PROXY_PORT_RANGE_END=9000
+SSH_PORT_RANGE_START=22000
+SSH_PORT_RANGE_END=22999
 NETPROXY_SCRIPT="$BASE_DIR/proxy_server.py"
 ADMIN_SERVER_SCRIPT="$BASE_DIR/admin_panel.py"
 ADMIN_PANEL_PORT_START=8787
@@ -97,7 +99,7 @@ arrow_menu() {
             else echo "    ${options[$i]}"; fi
         done
         if [[ "$title" == "Manage Codespaces" ]]; then
-            echo; echo -e "${YELLOW}UP/DOWN move   Enter select   c CLI   n network log   b domain policy${RESET}"
+            echo; echo -e "${YELLOW}UP/DOWN move   Enter select   c CLI   h SSH share   n network log   b domain policy${RESET}"
             echo -e "${YELLOW}r revoke codespace creds   R restrict mode   p proxy   s quota   d delete   t stop   q back${RESET}"
         else
             echo; echo -e "${YELLOW}UP/DOWN move   Enter select   v view admin credential   r revoke admin credential   q exit${RESET}"
@@ -108,6 +110,7 @@ arrow_menu() {
             $'\x1b[B') sel=$(( (sel + 1) % count )) ;;
             "")        ARROW_MENU_RESULT="select:$sel"; return 0 ;;
             c|C)       ARROW_MENU_RESULT="cli:$sel"; return 0 ;;
+            h|H)       [[ "$title" == "Manage Codespaces" ]] && { ARROW_MENU_RESULT="ssh:$sel"; return 0; } ;;
             n|N)       ARROW_MENU_RESULT="netlog:$sel"; return 0 ;;
             b|B)       ARROW_MENU_RESULT="domains:$sel"; return 0 ;;
             r)         ARROW_MENU_RESULT="revoke:$sel"; return 0 ;;
@@ -125,14 +128,20 @@ arrow_menu() {
 }
 
 is_port_free() {
-    local port="$1"
-    if grep -qs "^${port}$" "$META_DIR"/*.port 2>/dev/null; then return 1; fi
+    local port="$1" f value
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
+        [[ -f "$f" ]] || continue
+        value=$(cat "$f" 2>/dev/null || true)
+        [[ "$value" == "$port" ]] && return 1
+    done
     if command -v ss >/dev/null 2>&1; then
-        if ss -tlnH 2>/dev/null | grep -q ":${port} "; then return 1; fi
+        if ss -tlnH 2>/dev/null | grep -Eq "(:|\])${port}([[:space:]]|$)"; then return 1; fi
     elif command -v netstat >/dev/null 2>&1; then
-        if netstat -tln 2>/dev/null | grep -q ":${port} "; then return 1; fi
+        if netstat -tln 2>/dev/null | grep -Eq "(:|\])${port}([[:space:]]|$)"; then return 1; fi
     else
-        if (echo > "/dev/tcp/127.0.0.1/${port}") >/dev/null 2>&1; then return 1; fi
+        # A listener bound to a LAN-specific address may not answer on loopback.
+        # Binding wildcard here detects that port regardless of its local address.
+        python3 -c 'import socket,sys; s=socket.socket(); s.bind(("0.0.0.0", int(sys.argv[1]))); s.close()' "$port" >/dev/null 2>&1 || return 1
     fi
     return 0
 }
@@ -153,8 +162,8 @@ find_free_port() {
 is_proxy_port_free() {
     local port="$1" owner="${2:-}" f reserved
 
-    # Ignore the requesting codespace's own saved port, but honor all others.
-    for f in "$META_DIR"/*.proxyport; do
+    # A proxy may not collide with a code-server or SSH port either.
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
         [[ -f "$f" ]] || continue
         if [[ -n "$owner" && "$f" == "$META_DIR/$owner.proxyport" ]]; then continue; fi
         reserved=$(cat "$f" 2>/dev/null || true)
@@ -166,7 +175,9 @@ is_proxy_port_free() {
     elif command -v netstat >/dev/null 2>&1; then
         if netstat -tln 2>/dev/null | grep -Eq "(^|[[:space:]])[^[:space:]]*:${port}([[:space:]]|$)"; then return 1; fi
     else
-        if (echo > "/dev/tcp/127.0.0.1/${port}") >/dev/null 2>&1; then return 1; fi
+        # A listener bound to a LAN-specific address may not answer on loopback.
+        # Binding wildcard here detects that port regardless of its local address.
+        python3 -c 'import socket,sys; s=socket.socket(); s.bind(("0.0.0.0", int(sys.argv[1]))); s.close()' "$port" >/dev/null 2>&1 || return 1
     fi
     return 0
 }
@@ -177,6 +188,79 @@ find_free_proxy_port() {
         if is_proxy_port_free "$port" "$owner"; then echo "$port"; return 0; fi
     done
     return 1
+}
+
+acquire_ssh_port_lock() {
+    local lock_dir="$META_DIR/.ssh-port-allocation.lock" lock_pid i
+    for (( i=0; i<50; i++ )); do
+        if mkdir "$lock_dir" 2>/dev/null; then
+            printf '%s\n' "$BASHPID" > "$lock_dir/pid"
+            return 0
+        fi
+        lock_pid=$(cat "$lock_dir/pid" 2>/dev/null || true)
+        if [[ ! "$lock_pid" =~ ^[0-9]+$ ]] || ! kill -0 "$lock_pid" 2>/dev/null; then
+            rm -rf "$lock_dir" 2>/dev/null || true
+            continue
+        fi
+        sleep 0.1
+    done
+    echo "Timed out waiting for the SSH port allocator lock" >&2
+    return 1
+}
+
+release_ssh_port_lock() {
+    local lock_dir="$META_DIR/.ssh-port-allocation.lock" lock_pid
+    lock_pid=$(cat "$lock_dir/pid" 2>/dev/null || true)
+    [[ "$lock_pid" == "$BASHPID" ]] && rm -rf "$lock_dir" 2>/dev/null || true
+}
+
+is_ssh_port_free() {
+    local port="$1" owner="${2:-}" f value
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+    (( port >= 1024 && port <= 65535 )) || return 1
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
+        [[ -f "$f" ]] || continue
+        [[ -n "$owner" && "$f" == "$META_DIR/$owner.sshport" ]] && continue
+        value=$(cat "$f" 2>/dev/null || true)
+        [[ "$value" == "$port" ]] && return 1
+    done
+    for f in "$META_DIR/admin.httpsport"; do
+        [[ -f "$f" ]] || continue
+        value=$(cat "$f" 2>/dev/null || true)
+        [[ "$value" == "$port" ]] && return 1
+    done
+    if command -v ss >/dev/null 2>&1; then
+        ss -tlnH 2>/dev/null | grep -Eq "(:|\])${port}([[:space:]]|$)" && return 1
+    elif command -v netstat >/dev/null 2>&1; then
+        netstat -tln 2>/dev/null | grep -Eq "(:|\])${port}([[:space:]]|$)" && return 1
+    else
+        # Detect listeners bound to any local IPv4 address, not just 127.0.0.1.
+        python3 -c 'import socket,sys; s=socket.socket(); s.bind(("0.0.0.0", int(sys.argv[1]))); s.close()' "$port" >/dev/null 2>&1 || return 1
+    fi
+    return 0
+}
+
+reserve_ssh_port() {
+    local owner="$1" port saved="" tmp
+    acquire_ssh_port_lock || return 1
+    saved=$(cat "$META_DIR/$owner.sshport" 2>/dev/null || true)
+    if [[ "$saved" =~ ^[0-9]{1,5}$ ]] && (( saved >= SSH_PORT_RANGE_START && saved <= SSH_PORT_RANGE_END )) && is_ssh_port_free "$saved" "$owner"; then
+        port="$saved"
+    else
+        for (( port=SSH_PORT_RANGE_START; port<=SSH_PORT_RANGE_END; port++ )); do
+            if is_ssh_port_free "$port" "$owner"; then break; fi
+        done
+        if (( port > SSH_PORT_RANGE_END )); then
+            release_ssh_port_lock
+            echo "No free unprivileged SSH port in ${SSH_PORT_RANGE_START}-${SSH_PORT_RANGE_END}" >&2
+            return 1
+        fi
+    fi
+    tmp="$META_DIR/$owner.sshport.tmp.$BASHPID"
+    printf '%s\n' "$port" > "$tmp" && chmod 600 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$META_DIR/$owner.sshport" || { rm -f "$tmp"; release_ssh_port_lock; return 1; }
+    release_ssh_port_lock
+    printf '%s\n' "$port"
 }
 
 harden_proot_ubuntu() {
@@ -336,6 +420,7 @@ prepare_base_image() {
     chmod 755 "$BASE_ROOTFS" 2>/dev/null || true
     # Fix dangling symlinks (specifically .l2s hardlink emulation) pointing to the temp container
     fix_l2s_symlinks "$source_rootfs" "$BASE_ROOTFS"
+    rm -f "$BASE_ROOTFS"/etc/ssh/ssh_host_* 2>/dev/null || true
     return 0
 }
 
@@ -525,7 +610,7 @@ Acquire::https::Timeout "60";
 Acquire::http::Pipeline-Depth "0";
 Acquire::ForceIPv4 "true";
 APTCONF
-apt-get install -y --no-install-recommends ca-certificates curl wget git openssh-client tar gzip xz-utils sudo bash unzip zip
+apt-get install -y --no-install-recommends ca-certificates curl wget git openssh-client openssh-server tar gzip xz-utils sudo bash unzip zip
 '; then
         proot-distro remove "$TEMP_DISTRO_NAME" 2>/dev/null || true
         return 1
@@ -652,9 +737,9 @@ device_ipv4_records() {
 admin_panel_enabled() { [[ "$(cat "$META_DIR/admin.enabled" 2>/dev/null)" == "on" ]]; }
 
 ensure_admin_server_script() {
-    local marker="$BASE_DIR/.admin_server_v15"
+    local marker="$BASE_DIR/.admin_server_v17"
     if [[ -f "$ADMIN_SERVER_SCRIPT" && -f "$marker" ]]; then return 0; fi
-    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v15.
+    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v17.
     if [[ -f "$META_DIR/admin.pid" ]]; then
         stop_admin_panel >/dev/null 2>&1 || true
     fi
@@ -731,7 +816,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid
 <div class="layout"><aside><div class="nav-label">WORKSPACE</div><button class="nav active" data-page="overview"><span class="ico">◫</span>Overview</button><button class="nav" data-page="spaces"><span class="ico">▦</span>Codespaces</button><button class="nav" data-page="transfers"><span class="ico">⇅</span>Exports & imports</button><button class="nav" data-page="logs"><span class="ico">≋</span>Network logs</button><button class="nav" data-page="terminal"><span class="ico">›_</span>Terminal</button><div class="nav-label" style="margin-top:18px">SYSTEM</div><button class="nav" data-page="settings"><span class="ico">⚙</span>Settings</button></aside>
 <main>
 <div id="actionActivity" class="card action-activity hidden" aria-live="polite" aria-atomic="true"></div>
-<div id="page-overview" class="page"><div class="page-head"><div><h2>Overview</h2><p>Manage your local codespaces from another device on the same Wi-Fi.</p></div><button class="primary" onclick="openCreate()">＋ New codespace</button></div><div class="notice">Panel access is restricted to this phone's Wi-Fi IP. Keep this credential private and use a trusted local network.</div><div class="stats"><div class="stat"><div class="label">Total codespaces</div><div class="value" id="statTotal">0</div><div class="sub">Managed environments</div></div><div class="stat"><div class="label">Running</div><div class="value" id="statRunning">0</div><div class="sub">Active code-server instances</div></div><div class="stat"><div class="label">Proxy enabled</div><div class="value" id="statProxy">0</div><div class="sub">Network logging available</div></div><div class="stat"><div class="label">Panel status</div><div class="value" style="font-size:20px;color:var(--accent)">ONLINE</div><div class="sub">Authenticated session</div></div></div><div class="card"><div class="card-head"><div><h3>Codespace activity</h3><p>Quick actions for your environments</p></div><button class="small" onclick="showPage('spaces')">View all →</button></div><div id="overviewSpaces"></div></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
+<div id="page-overview" class="page"><div class="page-head"><div><h2>Overview</h2><p>Manage your local codespaces from another device on the same Wi-Fi.</p></div><button class="primary" onclick="openCreate()">＋ New codespace</button></div><div class="notice">Panel access is restricted to this phone's Wi-Fi IP. Keep this credential private and use a trusted local network. SSH sharing binds to a detected LAN IPv4 address and uses a unique unprivileged port per codespace. Do not configure router port forwarding.</div><div class="stats"><div class="stat"><div class="label">Total codespaces</div><div class="value" id="statTotal">0</div><div class="sub">Managed environments</div></div><div class="stat"><div class="label">Running</div><div class="value" id="statRunning">0</div><div class="sub">Active code-server instances</div></div><div class="stat"><div class="label">Proxy enabled</div><div class="value" id="statProxy">0</div><div class="sub">Network logging available</div></div><div class="stat"><div class="label">Panel status</div><div class="value" style="font-size:20px;color:var(--accent)">ONLINE</div><div class="sub">Authenticated session</div></div></div><div class="card"><div class="card-head"><div><h3>Codespace activity</h3><p>Quick actions for your environments</p></div><button class="small" onclick="showPage('spaces')">View all →</button></div><div id="overviewSpaces"></div></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
 <div id="page-spaces" class="page hidden"><div class="page-head"><div><h2>Codespaces</h2><p>Create, import, export, start, stop, delete, or rotate credentials.</p></div><div class="toolbar"><button onclick="openImport()">＋ Import codespace</button><button class="primary" onclick="openCreate()">＋ New codespace</button></div></div><div class="card"><div class="card-head"><h3>All environments</h3><button class="small" onclick="loadState()">↻ Refresh</button></div><div id="spacesTable" class="table-wrap"></div></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
 <div id="page-transfers" class="page hidden"><div class="page-head"><div><h2>Exports & imports</h2><p>Track compression, uploads and extraction. Finished exports stay here until you remove them from Termux storage.</p></div><button class="small" onclick="refreshTransfers()">↻ Refresh</button></div>
 <div class="card"><div class="card-head"><div><h3>Active transfers</h3><p>Live progress from the phone and this browser</p></div></div><div id="activeTransfers" class="transfer-list"><div class="empty">No active transfers.</div></div></div>
@@ -768,7 +853,18 @@ $('logoutBtn').onclick=async()=>{try{await api('/api/logout',{method:'POST',body
 document.querySelectorAll('.nav').forEach(n=>n.onclick=()=>showPage(n.dataset.page));
 function codespaceViewHref(s){if(!s.running)return '';const port=Number(s.port);if(!Number.isInteger(port)||port<1||port>65535)return '';let host=window.location.hostname;const localHost=!host||host==='localhost'||host==='::1'||host==='127.0.0.1'||host.startsWith('127.');if(localHost)host=viewHosts.find(x=>/^\d{1,3}(?:\.\d{1,3}){3}$/.test(x))||'';if(!host)return '';const authority=host.includes(':')?`[${host}]`:host;return `http://${authority}:${port}/`}
 function actionForSpace(name){return Array.from(activeActionJobs.values()).find(job=>job.name===name)||null}
-function spaceRow(s){const job=actionForSpace(s.name);const busy=!!job;let status=s.running?'<span class="pill on">Running</span>':'<span class="pill off">Stopped</span>';let primaryLabel=s.running?'Stop':'Start';let primaryAction=s.running?'stop':'start';if(job){const labels={creating:'Creating…',created:'Created · starting…',preparing:'Preparing…',starting:'Starting…',ready:'Live…',stopping:'Stopping…',deleting:'Removing…',verifying:'Verifying…'};status=`<span class="pill warn">${esc(labels[job.stage]||'Working…')}</span>`;primaryLabel=labels[job.stage]||'Working…'}const proxy=s.proxy?'<span class="pill on">Proxy on</span>':'<span class="pill off">Proxy off</span>';const net=s.netmode==='restricted'?'Restricted':'Open';const quota=s.quota>0?`${s.quota} MB (${s.quota_mode||'soft'})`:`Unlimited (${s.quota_mode||'soft'})`;const viewHref=busy?'':codespaceViewHref(s);const viewAction=viewHref?`<a class="small primary" href="${esc(viewHref)}" target="_blank" rel="noopener noreferrer">View ↗</a>`:'';const lock=busy?'disabled':'';const primaryButton=busy?`<button class="small" disabled>${esc(primaryLabel)}</button>`:`<button class="small" onclick="spaceAction('${esc(s.name)}','${primaryAction}')">${primaryLabel}</button>`;return `<tr><td><div class="space-name">${esc(s.name)}</div><div class="space-port">Port ${esc(s.port||'—')} · ${esc(quota)}</div></td><td>${status}</td><td>${proxy}<div class="space-port">${net} network mode</div></td><td><div class="actions">${viewAction}${primaryButton}<button class="small" ${lock} onclick="showPage('logs');$('logSpace').value='${esc(s.name)}';loadLogs()">Logs</button><button class="small" ${lock} onclick="openTerminalFor('${esc(s.name)}')">CLI</button><button class="small" ${lock} onclick="openDomainPolicy('${esc(s.name)}')">Policy</button><button class="small" ${lock} onclick="toggleRestrict('${esc(s.name)}')">${s.netmode==='restricted'?'Open mode':'Restrict'}</button><button class="small" ${lock} onclick="toggleProxy('${esc(s.name)}')">Proxy ${s.proxy?'off':'on'}</button><button class="small" ${lock} onclick="openQuota('${esc(s.name)}')">Quota</button><button class="small" ${lock} onclick="downloadExport('${esc(s.name)}')">Export</button><button class="small" ${lock} onclick="revealSpacePassword('${esc(s.name)}')">Password</button><button class="small" ${lock} onclick="spaceAction('${esc(s.name)}','revoke')">Revoke</button><button class="small danger" ${lock} onclick="deleteSpace('${esc(s.name)}')">Delete</button></div></td></tr>`}
+function spaceRow(s){
+ const job=actionForSpace(s.name),busy=!!job;
+ let status=s.running?'<span class="pill on">Running</span>':'<span class="pill off">Stopped</span>',primaryLabel=s.running?'Stop':(s.ssh_only?'Start web + SSH':'Start'),primaryAction=s.running?'stop':'start';
+ if(s.ssh_only)status+='<div style="margin-top:5px"><span class="pill warn">SSH-only mode</span></div>';
+ if(job){const labels={creating:'Creating…',created:'Created · starting…',preparing:'Preparing…',starting:'Starting…',ready:'Live…',stopping:'Stopping…',deleting:'Removing…',verifying:'Verifying…'};status=`<span class="pill warn">${esc(labels[job.stage]||'Working…')}</span>`;primaryLabel=labels[job.stage]||'Working…'}
+ const proxy=s.proxy?'<span class="pill on">Proxy on</span>':'<span class="pill off">Proxy off</span>',net=s.netmode==='restricted'?'Restricted':'Open',quota=s.quota>0?`${s.quota} MB (${s.quota_mode||'soft'})`:`Unlimited (${s.quota_mode||'soft'})`;
+ const viewHref=busy?'':codespaceViewHref(s),viewAction=viewHref?`<a class="small primary" href="${esc(viewHref)}" target="_blank" rel="noopener noreferrer">View ↗</a>`:'',lock=busy?'disabled':'';
+ const primaryButton=busy?`<button class="small" disabled>${esc(primaryLabel)}</button>`:`<button class="small" onclick="spaceAction('${esc(s.name)}','${primaryAction}')">${primaryLabel}</button>`;
+ const sshLabel=s.ssh_enabled?(s.ssh_running?'SSH details':'Start SSH'):'Share SSH';
+ const sshPill=s.ssh_enabled?(s.ssh_running?`<span class="pill on">SSH on · ${esc(s.ssh_port||'—')}</span>`:`<span class="pill warn">SSH enabled · stopped</span>`):'<span class="pill off">SSH off</span>';
+ return `<tr><td><div class="space-name">${esc(s.name)}</div><div class="space-port">Web port ${esc(s.port||'—')} · ${esc(quota)}</div></td><td>${status}</td><td>${proxy}<div class="space-port">${net} network mode</div><div class="space-port">${sshPill}</div></td><td><div class="actions">${viewAction}${primaryButton}<button class="small" ${lock} onclick="showPage('logs');$('logSpace').value='${esc(s.name)}';loadLogs()">Logs</button><button class="small" ${lock} onclick="openTerminalFor('${esc(s.name)}')">CLI</button><button class="small" ${lock} onclick="manageSsh('${esc(s.name)}')">${sshLabel}</button><button class="small" ${lock} onclick="openDomainPolicy('${esc(s.name)}')">Policy</button><button class="small" ${lock} onclick="toggleRestrict('${esc(s.name)}')">${s.netmode==='restricted'?'Open mode':'Restrict'}</button><button class="small" ${lock} onclick="toggleProxy('${esc(s.name)}')">Proxy ${s.proxy?'off':'on'}</button><button class="small" ${lock} onclick="openQuota('${esc(s.name)}')">Quota</button><button class="small" ${lock} onclick="downloadExport('${esc(s.name)}')">Export</button><button class="small" ${lock} onclick="revealSpacePassword('${esc(s.name)}')">Password</button><button class="small" ${lock} onclick="spaceAction('${esc(s.name)}','revoke')">Revoke</button><button class="small danger" ${lock} onclick="deleteSpace('${esc(s.name)}')">Delete</button></div></td></tr>`
+}
 async function loadState(){try{const d=await api('/api/state');spaces=d.spaces||[];viewHosts=Array.isArray(d.view_hosts)?d.view_hosts:[];$('statTotal').textContent=spaces.length;$('statRunning').textContent=spaces.filter(s=>s.running).length;$('statProxy').textContent=spaces.filter(s=>s.proxy).length;const html=spaces.length?`<table><thead><tr><th>Codespace</th><th>Status</th><th>Network</th><th>Actions</th></tr></thead><tbody>${spaces.map(spaceRow).join('')}</tbody></table>`:'<div class="empty">No codespaces yet. Create your first environment.</div>';$('spacesTable').innerHTML=html;$('overviewSpaces').innerHTML=spaces.length?`<table><thead><tr><th>Codespace</th><th>Status</th><th>Network</th><th>Actions</th></tr></thead><tbody>${spaces.slice(0,5).map(spaceRow).join('')}</tbody></table>`:'<div class="empty">No environments found.</div>';fillSpaceSelects()}catch(e){toast(e.message)}}
 function fillSpaceSelects(){for(const id of ['logSpace','terminalSpace']){const el=$(id),old=el.value;el.innerHTML=spaces.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('');if(spaces.some(s=>s.name===old))el.value=old}}
 function actionFlow(job){const flows={create:[['creating','Create'],['created','Created'],['starting','Start'],['complete','Live']],start:[['preparing','Prepare'],['starting','Start'],['complete','Live']],stop:[['stopping','Stop'],['complete','Stopped']],delete:[['stopping','Stop'],['deleting','Remove'],['complete','Deleted']]};return flows[job.action]||[]}
@@ -778,9 +874,13 @@ async function restoreActionJobs(){try{const d=await api('/api/action/jobs');con
 function renderActionActivity(){const panel=$('actionActivity');if(!panel)return;const jobs=Array.from(activeActionJobs.values());if(lastActionJob&&!jobs.some(job=>job.id===lastActionJob.id))jobs.push(lastActionJob);if(!jobs.length){panel.classList.add('hidden');panel.innerHTML='';return}const html=jobs.slice(-4).map(job=>{const terminal=['complete','failed'].includes(job.status);const pill=job.status==='failed'?'warn':job.status==='complete'?'on':'warn';const labels={creating:'Creating',created:'Created',preparing:'Preparing',starting:'Starting',ready:'Live',stopping:'Stopping',deleting:'Removing',verifying:'Verifying',complete:job.action==='create'||job.action==='start'?'Live':job.action==='stop'?'Stopped':job.action==='delete'?'Deleted':'Completed'};const label=job.status==='failed'?'Failed':labels[job.stage]||(job.status==='queued'?'Queued':'Working');const flow=actionFlow(job);const current=flow.length?actionStepIndex(job,flow):-1;const steps=flow.length?`<div class="action-steps" style="--step-count:${flow.length}">${flow.map((step,index)=>{const done=job.status==='complete'||index<current;const active=!terminal&&index===current;const failed=job.status==='failed'&&index===current;return `<div class="action-step ${done?'done':''} ${active?'current':''} ${failed?'failed':''}"><span class="action-step-dot">${done?'✓':index+1}</span><span>${esc(step[1])}</span></div>`}).join('')}</div>`:'';const progress=terminal?'':`<div class="progress-track"><div class="progress-fill indeterminate"></div></div>`;const viewHref=job.status==='complete'?actionViewHref(job):'';const view=viewHref?`<a class="small primary action-view" href="${esc(viewHref)}" target="_blank" rel="noopener noreferrer">View codespace ↗</a>`:'';return `<div class="action-job"><div class="action-job-top"><div class="action-job-name">${esc((job.action||'Action').toUpperCase())} · ${esc(job.name||'codespace')}</div><span class="pill ${pill}">${label}</span></div><p class="action-job-detail">${esc(job.stage_label||'Waiting for backend…')}</p>${steps}${progress}${job.status==='failed'?`<p class="action-job-error">${esc(job.error||'The backend operation failed.')}</p>`:''}${terminal&&job.message?`<p class="action-job-detail">${esc(job.message)}</p>`:''}${view}</div>`}).join('');panel.innerHTML=`<div class="card-head"><div><h3>Backend activity</h3><p>Live process stages from the Termux backend</p></div><button class="small quiet" onclick="dismissActionActivity()">Dismiss</button></div>${html}`;panel.classList.remove('hidden')}
 function dismissActionActivity(){lastActionJob=null;if(!activeActionJobs.size)renderActionActivity()}
 function trackActionJob(job){activeActionJobs.set(job.id,job);lastActionJob=null;renderActionActivity();loadState();pollActionJob(job.id)}
-async function pollActionJob(id){while(activeActionJobs.has(id)){try{const job=await api(`/api/action/status?id=${encodeURIComponent(id)}`);activeActionJobs.set(id,job);lastActionJob=null;renderActionActivity();if(['complete','failed'].includes(job.status)){activeActionJobs.delete(id);lastActionJob=job;renderActionActivity();await loadState();if(job.password)showSecret(`${job.name} ${job.action==='create'?'created':'credential rotated'}`,job.password,job.action==='create'?`Code-server URL: http://${location.hostname}:${job.port}\nSave this credential. It is stored privately on the phone.`:'Code-server and recovery manager now use this new credential.');toast(job.message||(job.status==='complete'?'Action completed':job.error||'Action failed'));return}}catch(e){if(String(e.message).includes('Session expired')||!csrf){activeActionJobs.delete(id);renderActionActivity();return}if(String(e.message).includes('Action not found')){lastActionJob={...(activeActionJobs.get(id)||{}),status:'failed',stage_label:'Backend no longer has this job',error:e.message};activeActionJobs.delete(id);renderActionActivity();toast(e.message);return}const current=activeActionJobs.get(id);if(current){activeActionJobs.set(id,{...current,stage_label:'Connection interrupted; retrying backend status…'});renderActionActivity()}}await new Promise(resolve=>setTimeout(resolve,1100))}}
+async function pollActionJob(id){while(activeActionJobs.has(id)){try{const job=await api(`/api/action/status?id=${encodeURIComponent(id)}`);activeActionJobs.set(id,job);lastActionJob=null;renderActionActivity();if(['complete','failed'].includes(job.status)){activeActionJobs.delete(id);lastActionJob=job;renderActionActivity();await loadState();if(['ssh-enable','ssh-only'].includes(job.action)){try{const info=await api(`/api/ssh-info?name=${encodeURIComponent(job.name)}`);showSshDetails(info)}catch(e){toast(e.message)}}else if(job.password)showSecret(`${job.name} ${job.action==='create'?'created':'credential rotated'}`,job.password,job.action==='create'?`Code-server URL: http://${location.hostname}:${job.port}\nSave this credential. It is stored privately on the phone.`:'Code-server and recovery manager now use this new credential.');toast(job.message||(job.status==='complete'?'Action completed':job.error||'Action failed'));return}}catch(e){if(String(e.message).includes('Session expired')||!csrf){activeActionJobs.delete(id);renderActionActivity();return}if(String(e.message).includes('Action not found')){lastActionJob={...(activeActionJobs.get(id)||{}),status:'failed',stage_label:'Backend no longer has this job',error:e.message};activeActionJobs.delete(id);renderActionActivity();toast(e.message);return}const current=activeActionJobs.get(id);if(current){activeActionJobs.set(id,{...current,stage_label:'Connection interrupted; retrying backend status…'});renderActionActivity()}}await new Promise(resolve=>setTimeout(resolve,1100))}}
 async function submitSpaceAction(payload){const d=await api('/api/action',{method:'POST',body:JSON.stringify(payload)});if(!d.id)throw new Error('Backend did not return an action ID');trackActionJob(d)}
 async function spaceAction(name,action,extra={}){if(actionForSpace(name)){toast(`Live status for ${name} is shown in Backend activity`);return}try{await submitSpaceAction({action,name,...extra})}catch(e){toast(e.message)}}
+async function manageSsh(name){const s=spaces.find(x=>x.name===name);if(!s)return;if(s.ssh_enabled&&s.ssh_running){try{showSshDetails(await api(`/api/ssh-info?name=${encodeURIComponent(name)}`))}catch(e){toast(e.message)}return}const message=s.ssh_enabled?'Restart the SSH-only listener for this codespace?':'Enable SSH-only access with an SSH listener bound to 0.0.0.0 (all IPv4 interfaces)? This grants a root shell inside the PRoot codespace. Use trusted networks only and do not expose the port to the Internet.';if(!confirm(message))return;await spaceAction(name,'ssh-enable')}
+function showSshDetails(d){const command=`ssh -p ${d.port} ${d.user}@${d.host}`,textValue=`${command}\nPassword: ${d.password}`;const bindList=(d.hosts||[]).map(x=>esc(x)).join(', ');const modeText=d.ssh_only?'SSH-only mode is active; the web editor is stopped.':(d.web_running?'SSH is active alongside the web editor.':'The web editor is currently stopped.');const switchButton=!d.ssh_only&&d.web_running?`<button onclick="switchSshOnly('${esc(d.name)}')">Switch to SSH-only</button>`:'';modal(`SSH access · ${esc(d.name)}`,`<p>${d.running?'SSH listener is running.':'SSH is enabled, but the listener is currently stopped.'} ${modeText} The SSH daemon binds to <code>${esc(d.bind_address||'0.0.0.0')}</code> on all IPv4 interfaces. Any device that can reach this port can attempt authentication. It grants root-equivalent access inside the PRoot environment; PRoot is not a security boundary.</p><p><strong>Connection:</strong> <code>${esc(command)}</code></p><p class="muted">Client address: ${bindList||esc(d.host)} · Listener: ${esc(d.bind_address||'0.0.0.0')}</p><div class="secret" id="secretValue">${esc(textValue)}</div><p class="muted">The SSH password is separate from the code-server password. Keep it private.</p>`,`<button class="danger" onclick="disableSsh('${esc(d.name)}')">Disable SSH</button>${switchButton}<button onclick="closeModal()">Close</button><button class="primary" onclick="copySecret()">Copy connection details</button>`)}
+async function switchSshOnly(name){if(!confirm(`Stop the web editor for ${name} and leave SSH as the only codespace access service?`))return;closeModal();await spaceAction(name,'ssh-only')}
+async function disableSsh(name){if(!confirm(`Disable SSH access for ${name} and revoke its SSH password?`))return;closeModal();await spaceAction(name,'ssh-disable')}
 async function toggleProxy(name){const s=spaces.find(x=>x.name===name);if(!s)return;await spaceAction(name,'proxy',{enabled:s.proxy?'off':'on'})}
 async function toggleRestrict(name){const s=spaces.find(x=>x.name===name);if(!s)return;await spaceAction(name,'restrict',{mode:s.netmode==='restricted'?'open':'restricted'})}
 async function openDomainPolicy(name){try{const d=await api(`/api/policy?name=${encodeURIComponent(name)}`);renderDomainPolicy(d)}catch(e){toast(e.message)}}
@@ -1368,6 +1468,9 @@ class PanelState:
                 "stop": "Stopping code-server and releasing resources…",
                 "delete": "Stopping the codespace and removing its files…",
                 "revoke": "Rotating the codespace credential…",
+                "ssh-enable": "Preparing SSH-only access…",
+                "ssh-only": "Switching to SSH-only mode…",
+                "ssh-disable": "Disabling SSH access…",
                 "proxy": "Updating the network proxy…",
                 "restrict": "Updating network access rules…",
                 "quota": "Applying storage quota settings…",
@@ -1399,7 +1502,7 @@ class PanelState:
                 and (job.get("status") not in {"complete", "failed"} or now - float(job.get("updated", now)) <= 1800)
             ]
         jobs.sort(key=lambda item: float(item.get("created", 0)))
-        return [{key: value for key, value in job.items() if key not in {"owner", "password"}} for job in jobs]
+        return [{key: value for key, value in job.items() if key not in {"owner", "password", "ssh_password"}} for job in jobs]
 
     def update_action_job(self, job_id, **updates):
         with self.lock:
@@ -1499,6 +1602,15 @@ class PanelState:
                 if (self.spaces / name).exists() or leftovers or quota_image.exists():
                     detail = ", ".join(leftovers[:8])
                     raise RuntimeError("The delete command finished, but files remain" + (f": {detail}" if detail else ". Check the codespace directory and quota image."))
+            elif action in {"ssh-enable", "ssh-only"}:
+                ssh_state = self.space_state(name)
+                if not ssh_state.get("ssh_enabled") or not ssh_state.get("ssh_running") or not ssh_state.get("ssh_port"):
+                    raise RuntimeError("SSH was enabled, but the listener did not become ready. Check the codespace SSH log.")
+                if not ssh_state.get("ssh_only") or ssh_state.get("running"):
+                    raise RuntimeError("SSH started, but the web editor could not be stopped for SSH-only mode.")
+            elif action == "ssh-disable":
+                if self.space_state(name).get("ssh_running"):
+                    raise RuntimeError("SSH disable completed, but the listener is still running.")
 
             if action == "proxy":
                 message = f"Proxy turned {values[0]}."
@@ -1513,6 +1625,9 @@ class PanelState:
                     "stop": "Codespace stopped; its process is no longer running.",
                     "delete": "Codespace deleted; its filesystem is no longer present.",
                     "revoke": "Codespace credential rotated.",
+                    "ssh-enable": "SSH-only access is enabled; the web editor is stopped.",
+                    "ssh-only": "SSH-only mode is active; the web editor is stopped.",
+                    "ssh-disable": "SSH access has been disabled and its port reservation released.",
                 }.get(action, "Action completed.")
             complete_label = "Ready · code-server is live." if action in {"create", "start"} else message
             result = {"status": "complete", "stage": "complete", "stage_label": complete_label, "progress": 100, "message": message, "error": ""}
@@ -1560,7 +1675,24 @@ class PanelState:
         quota_mode = read("quota.mode", "soft")
         if quota_mode not in {"soft", "hard"}:
             quota_mode = "soft"
-        return {"name": name, "running": running, "proxy": proxy, "netmode": read("netmode", "open"), "port": read("port"), "quota": int(quota), "quota_mode": quota_mode}
+        ssh_running = False
+        ssh_pidfile = self.meta / f"{name}.ssh.pid"
+        try:
+            ssh_pid = int(ssh_pidfile.read_text(encoding="utf-8").strip())
+            os.kill(ssh_pid, 0)
+            ssh_cmdline = Path(f"/proc/{ssh_pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+            ssh_running = str(self.meta / f"{name}.ssh.launcher.sh") in ssh_cmdline or "sshd -D -e -f /etc/ssh/sshd_config.codespace" in ssh_cmdline
+        except (OSError, ValueError):
+            ssh_running = False
+        if not ssh_running:
+            try:
+                ssh_pidfile.unlink()
+            except OSError:
+                pass
+        ssh_port = read("sshport")
+        if not ssh_port.isdigit() or not 1024 <= int(ssh_port) <= 65535:
+            ssh_port = ""
+        return {"name": name, "running": running, "proxy": proxy, "netmode": read("netmode", "open"), "port": read("port"), "quota": int(quota), "quota_mode": quota_mode, "ssh_enabled": read("sshenabled", "off") == "on", "ssh_running": ssh_running, "ssh_port": ssh_port, "ssh_only": read("sshonly", "off") == "on"}
 
     @staticmethod
     def _terminal_descendants(root_pid):
@@ -2315,6 +2447,35 @@ class Handler(BaseHTTPRequestHandler):
             spaces = [STATE.space_state(n) for n in STATE.names()]
             self.send_json(200, {"spaces": spaces, "view_hosts": STATE.view_hosts})
             return
+        if parsed.path == "/api/ssh-info":
+            q = urllib.parse.parse_qs(parsed.query)
+            name = (q.get("name") or [""])[0]
+            if not STATE.valid_name(name):
+                self.send_json(400, {"error": "Unknown codespace"})
+                return
+            state = STATE.space_state(name)
+            if not state.get("ssh_enabled"):
+                self.send_json(409, {"error": "SSH sharing is disabled for this codespace"})
+                return
+            password_file = STATE.meta / f"{name}.sshpass"
+            try:
+                password = password_file.read_text(encoding="utf-8").strip()
+            except OSError:
+                password = ""
+            port = state.get("ssh_port", "")
+            if not password or not port:
+                self.send_json(409, {"error": "SSH credentials or the reserved port are missing. Disable and re-enable SSH sharing."})
+                return
+            saved_bind = ""
+            try:
+                saved_bind = (STATE.meta / f"{name}.sshbindip").read_text(encoding="utf-8").strip()
+            except OSError:
+                pass
+            fallback_hosts = [h for h in STATE.view_hosts if re.fullmatch(r"[0-9.]{7,15}", h)]
+            host = saved_bind if re.fullmatch(r"[0-9.]{7,15}", saved_bind) else (fallback_hosts[0] if fallback_hosts else "127.0.0.1")
+            # sshd listens on 0.0.0.0; this concrete address is only the client connection target.
+            self.send_json(200, {"name": name, "host": host, "hosts": [host], "bind_address": "0.0.0.0", "port": int(port), "user": "root", "password": password, "running": state.get("ssh_running", False), "ssh_only": state.get("ssh_only", False), "web_running": state.get("running", False)})
+            return
         if parsed.path == "/api/transfers":
             with STATE.lock:
                 tasks = [dict(task) for task in STATE.transfer_tasks.values()]
@@ -2598,7 +2759,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/action":
             action = str(body.get("action", ""))
             name = str(body.get("name", ""))
-            if action not in {"create", "delete", "start", "stop", "revoke", "proxy", "restrict", "quota"}:
+            if action not in {"create", "delete", "start", "stop", "revoke", "proxy", "restrict", "quota", "ssh-enable", "ssh-only", "ssh-disable"}:
                 self.send_json(400, {"error": "Unsupported action"})
                 return
             if action == "create":
@@ -2648,6 +2809,9 @@ class Handler(BaseHTTPRequestHandler):
                         self.send_json(400, {"error": "Invalid quota settings"})
                         return
                     values, timeout = (quota, mode), 900
+                elif action in {"ssh-enable", "ssh-only", "ssh-disable"}:
+                    values = ()
+                    timeout = 900 if action in {"ssh-enable", "ssh-only"} else 120
                 else:
                     values = ()
                     timeout = {"start": 240, "stop": 90, "delete": 1800, "revoke": 240}[action]
@@ -2876,7 +3040,7 @@ stop_admin_panel() {
 
 is_admin_port_free() {
     local port="$1" ip="$2" f value
-    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport; do
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
         [[ -f "$f" && "$f" != "$META_DIR/admin.port" ]] || continue
         value=$(cat "$f" 2>/dev/null || true)
         [[ "$value" == "$port" ]] && return 1
@@ -5366,6 +5530,405 @@ CFG
     start_codespace "$name"
 }
 
+run_codespace_proot() {
+    local rootfs="$1"; shift
+    unset LD_PRELOAD
+    mkdir -p "$PREFIX/tmp" "$rootfs/tmp"
+    # Do not leak Termux's host PATH into Ubuntu. PRoot commands and package
+    # maintainer scripts must resolve utilities from the guest rootfs first.
+    PROOT_L2S_DIR="$rootfs/.l2s" \
+        PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        "$PROOT_BIN" \
+        --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
+        --kernel-release="6.17.0-PRoot-Distro" --rootfs="$rootfs" --cwd=/root \
+        --bind=/dev --bind=/proc --bind=/sys --bind=/dev/urandom:/dev/random \
+        --bind=/proc/self/fd:/dev/fd --bind="$rootfs/tmp:/dev/shm" \
+        --bind="$PREFIX" --bind="$PREFIX/tmp:/tmp" "$@"
+}
+
+is_ssh_running() {
+    local name="$1" pidfile="$META_DIR/$1.ssh.pid" pid cmdline launcher="$META_DIR/$1.ssh.launcher.sh"
+    [[ -f "$pidfile" ]] || return 1
+    pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
+    if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then
+        rm -f "$pidfile"
+        return 1
+    fi
+    if [[ -r "/proc/$pid/cmdline" ]]; then
+        cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
+        if [[ "$cmdline" == *"$launcher"* || "$cmdline" == *"sshd -D -e -f /etc/ssh/sshd_config.codespace"* ]]; then
+            return 0
+        fi
+        rm -f "$pidfile"
+        return 1
+    fi
+    return 0
+}
+
+stop_codespace_ssh() {
+    local name="$1" keep_mount="${2:-}" pidfile="$META_DIR/$1.ssh.pid" pid
+    if is_ssh_running "$name"; then
+        pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
+        kill_tree "$pid" TERM
+        sleep 1
+        kill_tree "$pid" KILL
+    fi
+    rm -f "$pidfile"
+    if [[ "$keep_mount" != "--keep-mount" ]] && is_hard_quota "$name" && ! is_running "$name"; then
+        unmount_hard_quota "$name" 2>/dev/null || true
+    fi
+}
+
+ssh_bind_ip() {
+    local records record iface addr
+    records=$(device_ipv4_records 2>/dev/null || true)
+    while IFS= read -r record; do
+        [[ -n "$record" ]] || continue
+        iface="${record%% *}"; addr="${record#* }"
+        case "$iface" in wlan*|ap*|swlan*|wifi*) [[ -n "$addr" ]] && { printf '%s\n' "$addr"; return 0; } ;; esac
+    done <<< "$records"
+    return 1
+}
+
+start_codespace_ssh() {
+    local name="$1" rootfs="$CODESPACES_DIR/$1" port pass bind_ip launcher log="$META_DIR/$1.ssh.log" existing_wildcard=0
+    [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == "on" ]] || return 0
+    # Create the log before any preflight work so even package, filesystem,
+    # host-key, account, and sshd-config failures have a useful diagnostic.
+    : > "$log" || { echo "Cannot create SSH log: $log" >&2; return 1; }
+    chmod 600 "$log" 2>/dev/null || true
+    [[ -d "$rootfs" ]] || { echo "Unknown codespace '$name'" >&2; return 1; }
+    if [[ -f "$rootfs/etc/ssh/sshd_config.codespace" ]]; then
+        while IFS= read -r config_line; do
+            [[ "$config_line" == "ListenAddress 0.0.0.0" ]] && { existing_wildcard=1; break; }
+        done < "$rootfs/etc/ssh/sshd_config.codespace"
+    fi
+    if is_ssh_running "$name"; then
+        if [[ "$existing_wildcard" -eq 1 ]]; then return 0; fi
+        # Upgrade an already-running listener from the old single-interface
+        # bind to wildcard binding without releasing a mounted quota image.
+        stop_codespace_ssh "$name" --keep-mount
+    fi
+    if is_hard_quota "$name" && ! is_quota_image_mounted "$name"; then
+        mount_hard_quota "$name" || return 1
+    fi
+    port=$(reserve_ssh_port "$name") || return 1
+    pass=$(cat "$META_DIR/$name.sshpass" 2>/dev/null || true)
+    if [[ ! "$pass" =~ ^[A-Za-z0-9_-]{24,128}$ ]]; then
+        pass=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))') || return 1
+        printf '%s\n' "$pass" > "$META_DIR/$name.sshpass"
+        chmod 600 "$META_DIR/$name.sshpass" 2>/dev/null || true
+    fi
+    bind_ip=$(ssh_bind_ip)
+    if [[ ! "$bind_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ || "$bind_ip" == 127.* || "$bind_ip" == 169.254.* ]]; then
+        echo "No usable LAN IPv4 address found. Connect Wi-Fi or enable the phone hotspot before enabling SSH." >&2
+        return 1
+    fi
+
+    if [[ ! -x "$rootfs/usr/sbin/sshd" ]]; then
+        echo "Installing OpenSSH server in '$name'..."
+        if ! DEBIAN_FRONTEND=noninteractive run_codespace_proot "$rootfs" /usr/bin/apt-get install -y --no-install-recommends openssh-server >> "$log" 2>&1; then
+            echo "Could not install openssh-server. Recent SSH log:" >&2
+            tail -30 "$log" >&2 2>/dev/null || true
+            return 1
+        fi
+    fi
+
+    # /var/run is commonly a symlink to /run in Ubuntu. Creating both paths
+    # from the host side can fail when the rootfs has a non-directory entry;
+    # create the canonical runtime directory from inside PRoot instead.
+    if ! run_codespace_proot "$rootfs" /usr/bin/install -d -m 0755 /run/sshd >> "$log" 2>&1; then
+        echo "Could not prepare /run/sshd. Recent SSH log:" >&2
+        tail -30 "$log" >&2 2>/dev/null || true
+        return 1
+    fi
+
+    # The OpenSSH daemon requires its privilege-separation account. Some
+    # minimal/custom base images omit the postinst-created 'sshd' user, so
+    # create it explicitly and idempotently before validating sshd_config.
+    if ! run_codespace_proot "$rootfs" /bin/bash -c '
+set -e
+# Use only Ubuntu utilities, never Termux host binaries. This account is
+# required by OpenSSH for privilege separation; it is not an interactive user.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+account_exists() {
+    local wanted="$1" account rest
+    while IFS=: read -r account rest; do
+        [[ "$account" == "$wanted" ]] && return 0
+    done < /etc/passwd
+    return 1
+}
+group_exists() {
+    local wanted="$1" group rest
+    while IFS=: read -r group rest; do
+        [[ "$group" == "$wanted" ]] && return 0
+    done < /etc/group
+    return 1
+}
+
+# Reuse an existing sshd group, or allocate a free system GID using Bash
+# builtins. This avoids depending on groupadd/useradd in minimal rootfs images.
+if ! group_exists sshd; then
+    sshd_gid=""
+    for ((candidate=100; candidate<1000; candidate++)); do
+        used=0
+        while IFS=: read -r group _password gid _rest; do
+            if [[ "$gid" == "$candidate" ]]; then used=1; break; fi
+        done < /etc/group
+        if [[ "$used" == 0 ]]; then sshd_gid="$candidate"; break; fi
+    done
+    [[ -n "$sshd_gid" ]] || { echo "No free system GID is available for sshd" >&2; exit 1; }
+    printf "sshd:x:%s:\n" "$sshd_gid" >> /etc/group
+else
+    sshd_gid=""
+    while IFS=: read -r group _password gid _rest; do
+        if [[ "$group" == "sshd" ]]; then sshd_gid="$gid"; break; fi
+    done < /etc/group
+fi
+
+if ! account_exists sshd; then
+    sshd_uid=""
+    for ((candidate=100; candidate<1000; candidate++)); do
+        used=0
+        while IFS=: read -r account _password uid _rest; do
+            if [[ "$uid" == "$candidate" ]]; then used=1; break; fi
+        done < /etc/passwd
+        if [[ "$used" == 0 ]]; then sshd_uid="$candidate"; break; fi
+    done
+    [[ -n "$sshd_uid" ]] || { echo "No free system UID is available for sshd" >&2; exit 1; }
+    nologin=/usr/sbin/nologin
+    [[ -x "$nologin" ]] || nologin=/bin/false
+    printf "sshd:x:%s:%s:OpenSSH privilege separation:/run/sshd:%s\n" \
+        "$sshd_uid" "$sshd_gid" "$nologin" >> /etc/passwd
+    if [[ -f /etc/shadow ]]; then
+        printf "sshd:!*:0:0:99999:7:::\n" >> /etc/shadow
+    fi
+fi
+
+account_exists sshd || { echo "sshd account was not written to /etc/passwd" >&2; exit 1; }
+' >> "$log" 2>&1; then
+        echo "Could not create the OpenSSH privilege-separation user. Recent SSH log:" >&2
+        tail -30 "$log" >&2 2>/dev/null || true
+        return 1
+    fi
+    if [[ ! -f "$META_DIR/$name.sshhostkey" ]]; then
+        rm -f "$rootfs"/etc/ssh/ssh_host_* 2>/dev/null || true
+        run_codespace_proot "$rootfs" /usr/bin/ssh-keygen -A >> "$log" 2>&1 || {
+            echo "Could not generate SSH host keys. Recent SSH log:" >&2
+            tail -30 "$log" >&2 2>/dev/null || true
+            return 1
+        }
+        printf 'ready\n' > "$META_DIR/$name.sshhostkey"
+    else
+        run_codespace_proot "$rootfs" /usr/bin/ssh-keygen -A >> "$log" 2>&1 || {
+            echo "Could not verify/generate SSH host keys. Recent SSH log:" >&2
+            tail -30 "$log" >&2 2>/dev/null || true
+            return 1
+        }
+    fi
+    printf 'root:%s\n' "$pass" | run_codespace_proot "$rootfs" /usr/sbin/chpasswd >> "$log" 2>&1 || {
+        echo "Could not set the SSH-only root password in '$name'. Recent SSH log:" >&2
+        tail -30 "$log" >&2 2>/dev/null || true
+        return 1
+    }
+
+    cat > "$rootfs/etc/ssh/sshd_config.codespace" <<SSHEOF
+Port $port
+AddressFamily inet
+ListenAddress 0.0.0.0
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/sshd-codespace.pid
+PermitRootLogin yes
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+UsePAM no
+PermitEmptyPasswords no
+StrictModes no
+AllowUsers root
+PubkeyAuthentication no
+AuthenticationMethods password
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+GatewayPorts no
+PermitUserEnvironment no
+PermitUserRC no
+PrintMotd no
+MaxAuthTries 3
+LoginGraceTime 30
+ClientAliveInterval 300
+ClientAliveCountMax 2
+Subsystem sftp internal-sftp
+SSHEOF
+    chmod 600 "$rootfs/etc/ssh/sshd_config.codespace" 2>/dev/null || true
+    if ! run_codespace_proot "$rootfs" /usr/sbin/sshd -t -f /etc/ssh/sshd_config.codespace >> "$log" 2>&1; then
+        echo "OpenSSH configuration validation failed for '$name'. Recent SSH log:" >&2
+        tail -30 "$log" >&2 2>/dev/null || true
+        return 1
+    fi
+    printf '%s\n' "$bind_ip" > "$META_DIR/$name.sshbindip"
+    chmod 600 "$META_DIR/$name.sshbindip" 2>/dev/null || true
+
+    launcher="$META_DIR/$name.ssh.launcher.sh"
+    cat > "$launcher" <<SSHLAUNCHER
+#!/data/data/com.termux/files/usr/bin/bash
+set -uo pipefail
+unset LD_PRELOAD
+mkdir -p "$PREFIX/tmp"
+export HOME=/root USER=root SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 PROOT_L2S_DIR="$rootfs/.l2s"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+exec "$PROOT_BIN" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
+  --kernel-release="6.17.0-PRoot-Distro" --rootfs="$rootfs" --cwd=/root \
+  --bind=/dev --bind=/proc --bind=/sys --bind=/dev/urandom:/dev/random \
+  --bind=/proc/self/fd:/dev/fd --bind="$rootfs/tmp:/dev/shm" \
+  /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config.codespace
+SSHLAUNCHER
+    chmod 700 "$launcher"
+    nohup bash "$launcher" >> "$log" 2>&1 </dev/null &
+    echo $! > "$META_DIR/$name.ssh.pid"
+    local i ready=0
+    for (( i=0; i<40; i++ )); do
+        if is_ssh_running "$name" && (echo > "/dev/tcp/127.0.0.1/$port") >/dev/null 2>&1; then
+            ready=1
+            break
+        fi
+        sleep 0.25
+    done
+    if [[ "$ready" -ne 1 ]]; then
+        echo "SSH listener did not become ready on 0.0.0.0:$port (connection address: $bind_ip). Recent log:" >&2
+        tail -30 "$log" 2>/dev/null >&2 || true
+        stop_codespace_ssh "$name"
+        return 1
+    fi
+    return 0
+}
+
+switch_codespace_to_ssh_only() {
+    local name="$1"
+    [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$CODESPACES_DIR/$name" ]] || { echo "Unknown codespace" >&2; return 1; }
+    [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == "on" ]] || { echo "Enable SSH sharing before switching modes" >&2; return 1; }
+    # Start and validate SSH before stopping the web editor, so a failed SSH
+    # setup does not leave the codespace without its existing access method.
+    start_codespace_ssh "$name" || return 1
+    printf 'on\n' > "$META_DIR/$name.sshonly"
+    chmod 600 "$META_DIR/$name.sshonly" 2>/dev/null || true
+    if is_running "$name"; then
+        stop_codespace "$name" --no-fm --keep-ssh
+        if is_running "$name"; then
+            rm -f "$META_DIR/$name.sshonly"
+            echo "Could not stop the web editor; SSH remains available alongside it." >&2
+            return 1
+        fi
+    fi
+}
+
+enable_ssh_access() {
+    local name="$1" rootfs="$CODESPACES_DIR/$1" pass
+    [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$rootfs" ]] || { echo "Unknown codespace" >&2; return 1; }
+    if [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" != "on" ]]; then
+        pass=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))') || return 1
+        printf '%s\n' "$pass" > "$META_DIR/$name.sshpass"
+        chmod 600 "$META_DIR/$name.sshpass" 2>/dev/null || true
+        printf 'on\n' > "$META_DIR/$name.sshenabled"
+        chmod 600 "$META_DIR/$name.sshenabled" 2>/dev/null || true
+    fi
+    switch_codespace_to_ssh_only "$name"
+}
+
+disable_ssh_access() {
+    local name="$1" rootfs="$CODESPACES_DIR/$1" lock_ok=1
+    [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$rootfs" ]] || { echo "Unknown codespace" >&2; return 1; }
+    # Stop accepting SSH sessions first, but keep a hard-quota mount available
+    # long enough to lock the root password in the actual codespace filesystem.
+    stop_codespace_ssh "$name" --keep-mount
+    if is_hard_quota "$name" && ! is_quota_image_mounted "$name"; then
+        mount_hard_quota "$name" || return 1
+    fi
+    if [[ -x "$rootfs/usr/sbin/usermod" ]]; then
+        run_codespace_proot "$rootfs" /usr/sbin/usermod -L root >/dev/null 2>&1 || lock_ok=0
+    else
+        lock_ok=0
+    fi
+    rm -f "$rootfs/etc/ssh/sshd_config.codespace"
+    if ! is_running "$name"; then
+        stop_network_proxy "$name"
+        stop_quota_watchdog "$name"
+    fi
+    if is_hard_quota "$name" && ! is_running "$name"; then
+        unmount_hard_quota "$name" 2>/dev/null || true
+    fi
+    rm -f "$META_DIR/$name.sshenabled" "$META_DIR/$name.sshonly" "$META_DIR/$name.sshport" "$META_DIR/$name.sshport.tmp."* \
+        "$META_DIR/$name.sshpass" "$META_DIR/$name.sshbindip" "$META_DIR/$name.sshhostkey" \
+        "$META_DIR/$name.ssh.pid" "$META_DIR/$name.ssh.launcher.sh"
+    if [[ "$lock_ok" -ne 1 ]]; then
+        echo "SSH is stopped and its port reservation is released, but the root password could not be locked. Check the codespace filesystem." >&2
+        return 1
+    fi
+}
+
+manage_ssh_access_cli() {
+    local name="$1" enabled="$(cat "$META_DIR/$1.sshenabled" 2>/dev/null || true)" ip port pass choice
+    clear; banner
+    if [[ "$enabled" == "on" ]]; then
+        if is_ssh_running "$name"; then
+            if is_running "$name" && [[ "$(cat "$META_DIR/$name.sshonly" 2>/dev/null || true)" != "on" ]]; then
+                read -rp "Switch to SSH-only mode and stop the web editor? [Y/n]: " choice
+                [[ "$choice" =~ ^[Nn]$ ]] || switch_codespace_to_ssh_only "$name"
+            fi
+            ip=$(cat "$META_DIR/$name.sshbindip" 2>/dev/null || ssh_bind_ip)
+            port=$(cat "$META_DIR/$name.sshport" 2>/dev/null || true)
+            pass=$(cat "$META_DIR/$name.sshpass" 2>/dev/null || true)
+            if [[ "$(cat "$META_DIR/$name.sshonly" 2>/dev/null || true)" == "on" ]]; then
+                echo -e "${GREEN}SSH-only mode is active for '$name'.${RESET}"
+            else
+                echo -e "${GREEN}SSH sharing is active for '$name'.${RESET}"
+            fi
+            echo "Command: ssh -p $port root@$ip"
+            echo -e "Password: ${BOLD}$pass${RESET}"
+        else
+            echo -e "${YELLOW}SSH sharing is enabled but currently stopped.${RESET}"
+            read -rp "Start SSH-only access now? [Y/n]: " choice
+            if [[ ! "$choice" =~ ^[Nn]$ ]]; then
+                if switch_codespace_to_ssh_only "$name"; then
+                    ip=$(cat "$META_DIR/$name.sshbindip" 2>/dev/null || ssh_bind_ip)
+                    port=$(cat "$META_DIR/$name.sshport" 2>/dev/null || true)
+                    pass=$(cat "$META_DIR/$name.sshpass" 2>/dev/null || true)
+                    echo -e "${GREEN}SSH listener started.${RESET}"
+                    echo "Command: ssh -p $port root@$ip"
+                    echo -e "Password: ${BOLD}$pass${RESET}"
+                else
+                    echo -e "${RED}Could not start SSH. Check $META_DIR/$name.ssh.log${RESET}"
+                fi
+            fi
+        fi
+        if is_ssh_running "$name"; then
+            read -rp "Disable and revoke SSH access? [y/N]: " choice
+            [[ "$choice" =~ ^[Yy]$ ]] && { disable_ssh_access "$name"; echo -e "${GREEN}SSH access disabled and credentials revoked.${RESET}"; }
+        fi
+    else
+        echo "SSH listens on 0.0.0.0 (all IPv4 interfaces) and opens a root shell inside this PRoot codespace."
+        echo "Connect using the detected LAN address shown by the CLI. Any reachable device can attempt login; do not expose this port to the Internet."
+        read -rp "Enable SSH-only access for '$name'? [y/N]: " choice
+        if [[ "$choice" =~ ^[Yy]$ ]]; then
+            if enable_ssh_access "$name"; then
+                ip=$(cat "$META_DIR/$name.sshbindip" 2>/dev/null || ssh_bind_ip)
+                port=$(cat "$META_DIR/$name.sshport" 2>/dev/null || true)
+                pass=$(cat "$META_DIR/$name.sshpass" 2>/dev/null || true)
+                echo -e "${GREEN}SSH-only mode is active; the web editor is stopped.${RESET}"
+                echo "Command: ssh -p $port root@$ip"
+                echo -e "Password: ${BOLD}$pass${RESET}"
+            else
+                echo -e "${RED}Could not enable SSH. Check the SSH log in $META_DIR/$name.ssh.log${RESET}"
+            fi
+        fi
+    fi
+    press_any_key
+}
+
 start_codespace() {
     local name="$1" quiet="${2:-}"; local rootfs="$CODESPACES_DIR/$name"
     local port pass; port=$(cat "$META_DIR/$name.port" 2>/dev/null); pass=$(cat "$META_DIR/$name.pass" 2>/dev/null)
@@ -5424,6 +5987,12 @@ LAUNCHER_EOF
         rm -f "$META_DIR/$name.quota.exceeded"
         start_quota_watchdog "$name"
     fi
+    rm -f "$META_DIR/$name.sshonly"
+    if [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == "on" ]]; then
+        if ! start_codespace_ssh "$name"; then
+            echo -e "${YELLOW}[!] SSH sharing is enabled, but its listener could not be started. Check $META_DIR/$name.ssh.log${RESET}"
+        fi
+    fi
     [[ "$quiet" == "--quiet" ]] && return 0
 
     local ip; ip=$(device_ip)
@@ -5436,18 +6005,21 @@ LAUNCHER_EOF
 }
 
 stop_codespace() {
-    local name="$1" skip_fm="${2:-}"
+    local name="$1" skip_fm="${2:-}" keep_ssh="${3:-}"
     local pidfile="$META_DIR/$name.pid"
+    [[ "$keep_ssh" == "--keep-ssh" ]] || stop_codespace_ssh "$name"
     if is_running "$name"; then
         local pid; pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
         kill_tree "$pid" TERM; sleep 1; kill_tree "$pid" KILL
         echo -e "${YELLOW}Terminated.${RESET}"
     fi
     rm -f "$pidfile"
-    stop_network_proxy "$name"
-    [[ "$skip_fm" != "--no-fm" && -f "$META_DIR/$name.quota.exceeded" ]] && start_filemanager "$name"
-    stop_quota_watchdog "$name"
-    is_hard_quota "$name" && unmount_hard_quota "$name"
+    if [[ "$keep_ssh" != "--keep-ssh" ]]; then
+        stop_network_proxy "$name"
+        [[ "$skip_fm" != "--no-fm" && -f "$META_DIR/$name.quota.exceeded" ]] && start_filemanager "$name"
+        stop_quota_watchdog "$name"
+    fi
+    if is_hard_quota "$name" && ! is_ssh_running "$name"; then unmount_hard_quota "$name"; fi
 }
 
 delete_codespace() {
@@ -5598,6 +6170,16 @@ show_codespace_info() {
         fi
     fi
     echo -e "  Proxy:   $(proxy_status_colored "$name")"
+    if [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == "on" ]]; then
+        local ssh_port ssh_ip
+        ssh_port=$(cat "$META_DIR/$name.sshport" 2>/dev/null || true)
+        ssh_ip=$(cat "$META_DIR/$name.sshbindip" 2>/dev/null || true)
+        if is_ssh_running "$name"; then echo -e "  SSH:     ${GREEN}SHARING${RESET} · bind 0.0.0.0 · connect ${ssh_ip}:${ssh_port}"
+        else echo -e "  SSH:     ${YELLOW}ENABLED · STOPPED${RESET} · port ${ssh_port}"; fi
+        [[ "$(cat "$META_DIR/$name.sshonly" 2>/dev/null || true)" == "on" ]] && echo -e "  Access:  ${CYAN}SSH-only mode${RESET} (web editor stopped)"
+    else
+        echo -e "  SSH:     disabled"
+    fi
     mode=$(cat "$META_DIR/$name.netmode" 2>/dev/null || echo "open")
     echo -e "  Network policy: ${CYAN}${mode}${RESET}"
 
@@ -5631,6 +6213,7 @@ manage_codespaces_menu() {
         case "$action" in
             back) return ;;
             cli) [[ $idx -lt ${#names[@]} ]] && cli_codespace "${names[$idx]}" ;;
+            ssh) [[ $idx -lt ${#names[@]} ]] && manage_ssh_access_cli "${names[$idx]}" ;;
             select)
                 if [[ $idx -eq ${#names[@]} ]]; then create_codespace
                 elif [[ $idx -eq $(( ${#names[@]} + 1 )) ]]; then import_codespace
@@ -5780,6 +6363,9 @@ admin_action_dispatch() {
         start) start_codespace "$name" --quiet ;;
         stop) stop_codespace "$name" --no-fm ;;
         revoke) revoke_codespace_credential "$name" ;;
+        ssh-enable) enable_ssh_access "$name" ;;
+        ssh-only) switch_codespace_to_ssh_only "$name" ;;
+        ssh-disable) disable_ssh_access "$name" ;;
         proxy) admin_set_proxy_state "$name" "${4:-}" ;;
         restrict) admin_set_network_mode "$name" "${4:-}" ;;
         domain-rule) admin_update_domain_rule "$name" "${4:-}" "${5:-}" "${6:-}" ;;
