@@ -4,7 +4,7 @@
 
 **Multiple isolated Ubuntu codespaces for Termux, powered by proot**
 
-[![Platform](https://img.shields.io/badge/platform-Termux%20\(Android\)-green)](https://termux.dev)
+[![Platform](https://img.shields.io/badge/platform-Termux%20%28Android%29-green)](https://termux.dev)
 [![Shell](https://img.shields.io/badge/shell-Bash-blue)](https://www.gnu.org/software/bash/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-orange)](LICENSE)
 
@@ -16,72 +16,79 @@
 
 TermuxCodeSpace is a single-file Bash script that lets you create **multiple isolated Ubuntu environments** on Android through Termux.
 
-Each codespace runs its own [code-server](https://github.com/coder/code-server) instance, so you get VS Code in the browser with separate ports, separate configs, and separate filesystem clones. Each codespace also gets its own lightweight network proxy, so you can see what it's talking to and, if you want, restrict it — or turn the proxy off entirely and run direct.
+Each codespace runs its own [code-server](https://github.com/coder/code-server) instance, giving you VS Code in a browser with separate ports, configurations, and filesystem clones. Each codespace can also run its own lightweight network proxy, so you can inspect the domains it contacts and optionally restrict them, or turn the proxy off and use direct networking.
+
+Codespaces can additionally be shared over **SSH**. Each SSH listener has its own available unprivileged port and password, and binds to `0.0.0.0` so it can accept IPv4 connections through the phone's reachable interfaces. SSH can run on its own in **SSH-only mode**, or alongside the web editor after the codespace is started normally.
 
 Think of it as **local Codespaces on your phone**.
 
 ```text
-┌──────────────────────────────────────────────────────┐
-│                    Termux (Android)                  │
-│                                                       │
-│   ┌───────────┐  ┌───────────┐  ┌──────────┐          │
-│   │ Ubuntu #1 │  │ Ubuntu #2 │  │ Ubuntu #3│          │
-│   │ port 2000 │  │ port 2001 │  │ port 2002│          │
-│   │ proxy 8000│  │ proxy 8001│  │proxy 8002│          │
-│   └───────────┘  └───────────┘  └──────────┘          │
-│         proot          proot          proot          │
-└──────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│                       Termux (Android)                      │
+│                                                             │
+│   ┌──────────────┐  ┌──────────────┐  ┌──────────────┐       │
+│   │ Ubuntu #1    │  │ Ubuntu #2    │  │ Ubuntu #3    │       │
+│   │ web 2000     │  │ web 2001     │  │ web 2002     │       │
+│   │ proxy 8000   │  │ proxy 8001   │  │ proxy 8002   │       │
+│   │ SSH 22000    │  │ SSH 22001    │  │ SSH 22002    │       │
+│   └──────────────┘  └──────────────┘  └──────────────┘       │
+│         proot             proot             proot            │
+└─────────────────────────────────────────────────────────────┘
 ```
+
+The port numbers above are illustrative. The script checks existing listeners and reservations and selects available ports; it does not assume that every codespace will receive those exact numbers.
 
 ## Why use this?
 
-When you develop directly on your main machine, project dependencies, libraries, and extra packages can slowly mess up your system. Different projects often need different versions of the same tools, and that can turn into conflicts very fast.
+When you develop directly on your main machine, project dependencies, libraries, and extra packages can slowly mess up your system. Different projects often need different versions of the same tools, and that can turn into conflicts quickly.
 
-TermuxCodeSpace solves that by giving each project its own isolated Ubuntu environment.
+TermuxCodeSpace gives each project its own Ubuntu filesystem. It is useful because:
 
-It is useful because:
-
-* your main system stays clean
-* every project gets its own separate packages and libraries
-* you can test different setups without breaking anything else
-* it runs directly on your phone with Termux
-* it is lightweight, portable, and easy to launch anywhere
-* you can watch, and optionally restrict, what each codespace talks to on the network — or switch that off entirely per codespace
+- Your main Termux environment stays cleaner.
+- Every project gets separate packages and libraries.
+- You can test different setups without changing other codespaces.
+- It runs directly on a phone with Termux.
+- It is portable and does not require Android root.
+- You can inspect and optionally restrict proxied network traffic.
+- You can reach a codespace through its browser editor, the local CLI, or an SSH client on another device.
 
 ## Features
 
-* One-command setup
-* Multiple isolated Ubuntu clones
-* Automatic port selection
-* Unique password per codespace
-* Arrow-key menu interface
-* Background execution with `nohup`
-* Create, start, stop, delete, and terminate all codespaces
-* Recovery file manager for quota-exceeded codespaces (delete-only)
-* Parallel filesystem scanning with file/directory sizes and permissions
-* Recursive directory size calculation with a PHP fallback when the Python scanner is unavailable
-* Per-codespace network activity log, covering both HTTP and HTTPS traffic
-* Per-codespace domain block/allow list
-* Per-codespace "restricted" (default-deny) network mode toggle
-* Per-codespace proxy on/off switch — turn logging/filtering off for direct, unproxied traffic when you don't need it
-* Optional Wi-Fi LAN Admin Web Panel with a responsive dashboard
-* Create, start, stop, delete, inspect network logs, and rotate credentials from another device
-* Interactive browser terminal scoped to a selected PRoot codespace
-* Persistent Web Panel export archive library with automatic browser downloads and live transfer status
-* Drag-and-drop codespace imports with upload and extraction progress
-* Stop active exports and cancel imports during upload, extraction, or finalization; partial files are cleaned up
-* Delete all saved exports from the Web Panel while active exports are protected
-* Random admin credential, session authentication, CSRF checks, login throttling, and selectable HTTP or HTTPS transport
-* `apt` traffic (both the base image and every cloned codespace) is routed through the local proxy and forced onto `https://` mirrors instead of `http://`
+- One-command setup and base Ubuntu image preparation.
+- Multiple isolated Ubuntu filesystem clones through PRoot.
+- Automatic port selection for code-server, proxy, and SSH.
+- Unique code-server password per codespace and separate SSH password when SSH sharing is enabled.
+- Per-codespace SSH listeners on unique unprivileged ports in the `22000–22999` allocation range.
+- SSH listeners bind to `0.0.0.0` (all IPv4 interfaces); the CLI and dashboard show a detected LAN address to use as the connection target.
+- SSH-only mode, which stops the web editor while keeping SSH access available.
+- Normal codespace start can run the web editor and enabled SSH service together.
+- Arrow-key CLI menu, with create, start, stop, delete, import, export, and terminate controls.
+- Background execution with `nohup` for codespace services.
+- Recovery file manager for quota-exceeded codespaces (delete-only).
+- Parallel filesystem scanning with file/directory sizes and permissions.
+- Recursive directory size calculation with a PHP fallback when the Python scanner is unavailable.
+- Per-codespace HTTP and HTTPS proxy activity logs.
+- Per-codespace domain block/allow lists and restricted (default-deny) network mode.
+- Per-codespace proxy on/off switch for direct, unlogged traffic.
+- Optional Wi-Fi LAN Admin Web Panel with a responsive dashboard.
+- Codespace management, credential rotation, SSH management, network logs, and quota controls from another device.
+- Interactive browser terminal backed by a PTY inside the selected PRoot codespace.
+- Export archive library, browser downloads, import uploads, live transfer progress, and cancellation controls.
+- Random admin credential, authenticated sessions, CSRF checks, login throttling, and selectable HTTP or HTTPS transport.
+- `apt` traffic is configured to use the local proxy when enabled, and Ubuntu mirror URLs are rewritten to `https://`.
 
 ## Requirements
 
-* Termux from [F-Droid](https://f-droid.org/packages/com.termux/) or GitHub Releases
-* Android 7.0 or newer
-* Around 2 GB free storage per codespace
-* `python3` on the Termux host, for network logging/filtering and the Admin Web Panel
+- Termux from [F-Droid](https://f-droid.org/packages/com.termux/) or GitHub Releases.
+- Android 7.0 or newer.
+- Around 2 GB free storage per codespace (actual requirements depend on installed packages and projects).
+- `python3` on the Termux host for network logging/filtering and the Admin Web Panel.
+- A reachable Wi-Fi or phone-hotspot IPv4 address when enabling SSH sharing.
+- An SSH client on the device that will connect. Linux and macOS commonly include one; Windows can use its OpenSSH client, and Android can use Termux with the `openssh` package.
 
 > **Important:** Do not use the Play Store version of Termux. It is outdated and may not work correctly.
+
+OpenSSH server is installed inside an individual Ubuntu codespace when SSH sharing is enabled; it is not required to be installed manually in the Termux host.
 
 ## Installation
 
@@ -105,13 +112,13 @@ Start the tool with:
 
 On first run, the script will:
 
-1. Install a base Ubuntu image with `proot-distro`
-2. Rewrite its `apt` sources to use `https://` mirrors instead of `http://`
-3. Set up the required packages
-4. Install `code-server`
-5. Prepare the base environment for cloning
+1. Install a base Ubuntu image with `proot-distro`.
+2. Rewrite its `apt` sources to use `https://` mirrors instead of `http://`.
+3. Install the required packages.
+4. Install `code-server`.
+5. Prepare the base environment for cloning.
 
-After that, new codespaces are created much faster because they are cloned from the base Ubuntu rootfs.
+New codespaces are cloned from the prepared base root filesystem.
 
 ## Main Menu
 
@@ -130,37 +137,119 @@ Select **Admin Web Panel: OFF** to enable the LAN dashboard. Its state is retain
 Example codespace list:
 
 ```text
-> myproject    [running]
+> myproject     [running]
   backend-api   [stopped]
   + Create New Codespace
+  Import Codespace
 ```
 
 ### Controls
 
-| Key       | Action                                                |
-| --------- | ------------------------------------------------------ |
-| `UP` / `DOWN` | Navigate                                                |
-| `Enter`   | Select or start a codespace                             |
-| `c`       | Connect to codespace shell                              |
-| `n`       | View live network activity log                          |
-| `b`       | Manage domain block/allow lists                         |
-| `r`       | Revoke and regenerate the selected codespace's password |
-| `R`       | Toggle restricted network mode (press again for open)    |
-| `p`       | Turn the network proxy fully on/off for that codespace   |
-| `s`       | Open storage quota settings                              |
-| `d`       | Delete a codespace                                       |
-| `t`       | Stop a codespace                                         |
-| `q`       | Go back                                                  |
-| `i`       | Import codespace                                         |
-| `e`       | Export codespace                                         |
+| Key | Action |
+| --- | --- |
+| `UP` / `DOWN` | Navigate |
+| `Enter` | Select or start a codespace |
+| `c` | Connect to the codespace shell locally |
+| `h` | Manage SSH sharing for the selected codespace |
+| `n` | View live network activity log |
+| `b` | Manage domain block/allow lists |
+| `r` | Revoke and regenerate the selected codespace's code-server password |
+| `R` | Toggle restricted network mode (press again for open mode) |
+| `p` | Turn the network proxy on/off for that codespace |
+| `s` | Open storage quota settings |
+| `d` | Delete a codespace |
+| `t` | Stop a codespace |
+| `q` | Go back |
+| `i` | Import a codespace |
+| `e` | Export a codespace |
 
 When creating a codespace, you will be asked for:
 
-* **Name** — use letters, numbers, hyphens, or underscores
-* **Port** — leave blank for automatic assignment, or enter your own
+- **Name:** letters, numbers, hyphens, or underscores.
+- **Port:** leave blank for automatic assignment, or enter a preferred web port if available.
 
-The script generates a unique password, writes the `code-server` config, and starts the server automatically. It also starts that codespace's network proxy (unless you've turned it off with `p`), so logging is active as soon as the codespace is up.
+The script generates a unique code-server password, writes the code-server configuration, and starts the server automatically. It also starts that codespace's network proxy unless the proxy has been turned off with `p`.
 
+## SSH Sharing
+
+SSH sharing provides terminal access to an individual Ubuntu PRoot codespace from another device. It does not provide a shell on the Android host. The SSH daemon runs inside the selected codespace root filesystem, and its launcher does not bind the Termux `$PREFIX` tree into that remote session.
+
+### Enable SSH from the CLI
+
+1. Connect the client device to a trusted private Wi-Fi network or the phone hotspot.
+2. Start `./codespace.sh` on the phone.
+3. Open **Manage Codespaces**, highlight the target codespace, and press lowercase `h`.
+4. Confirm **Enable SSH-only access**.
+5. The script installs/configures OpenSSH server inside that codespace, starts the SSH listener, and prints the connection command and SSH password.
+
+Enabling SSH for the first time selects **SSH-only mode**: the SSH listener is started and checked before the web editor is stopped. If SSH setup fails, the script does not deliberately stop the existing web editor first.
+
+Example CLI output:
+
+```text
+SSH-only mode is active; the web editor is stopped.
+Command: ssh -p 22000 root@192.168.1.42
+Password: <generated-ssh-password>
+```
+
+The address and port above are examples. Use the actual values printed by your device.
+
+### Connect from another device
+
+Run the generated SSH command on the client device:
+
+```bash
+ssh -p <ssh-port> root@<phone-lan-ip>
+```
+
+Enter the separately generated SSH password when prompted. The remote login opens a root shell **inside the selected PRoot Ubuntu codespace**. It is not Android root access.
+
+`0.0.0.0` is the server's bind address, not a destination address to put in the SSH client command. Use the phone's reachable LAN IPv4 address printed by Termux or shown in the dashboard.
+
+### Port allocation and binding
+
+- SSH ports are selected from the unprivileged range `22000–22999`.
+- Each codespace has its own saved SSH port reservation.
+- The allocator checks active listeners and saved code-server, proxy, and SSH reservations. A lock protects concurrent SSH port allocation.
+- A saved SSH port is reused when it is still available; otherwise another free port is selected.
+- The OpenSSH daemon listens on `0.0.0.0` with IPv4 enabled, so it can accept connections arriving through any IPv4 interface that can reach the phone.
+- The phone's detected Wi-Fi/hotspot IPv4 address is shown as the client connection target. That address can change when the network changes.
+
+The listener's `0.0.0.0` binding does **not** mean the SSH port is encrypted by the admin panel's HTTPS proxy. SSH uses its own encrypted SSH protocol.
+
+### SSH-only mode and web + SSH mode
+
+SSH-only mode stops the code-server web editor but leaves SSH available. This is useful when you only need a terminal connection.
+
+If SSH sharing remains enabled, starting the codespace normally starts the web editor and SSH together. In the dashboard, the start action for an SSH-only codespace is labelled **Start web + SSH**. In the CLI, use the normal codespace start action to return to the browser-editor workflow while retaining SSH sharing.
+
+To switch a running codespace from web + SSH to SSH-only, open its SSH details in the dashboard and select **Switch to SSH-only**. The web editor is stopped after SSH is confirmed ready.
+
+### Manage SSH from the Admin Web Panel
+
+In the **Codespaces** table, use the SSH action for the selected codespace:
+
+- **Share SSH:** enable SSH and start in SSH-only mode.
+- **Start SSH:** restart an enabled but stopped SSH listener.
+- **SSH details:** view the connection command, detected LAN address, port, and SSH password.
+- **Switch to SSH-only:** stop the web editor while keeping SSH active.
+- **Disable SSH:** stop the listener, revoke the SSH password, remove the SSH configuration, and release its port reservation.
+
+SSH details are fetched only after admin authentication and a CSRF check. The SSH password is separate from the code-server password and is not included in the general dashboard state response.
+
+### SSH credentials and revocation
+
+- Each codespace has a separately generated SSH password.
+- The SSH password is stored privately on the phone in `~/.termux-codespace/meta/<name>.sshpass` with restrictive file permissions.
+- The Ubuntu `root` account password inside that codespace is set to the SSH password for SSH authentication.
+- Disabling SSH stops the listener, locks the codespace's root password, removes SSH metadata/configuration, and releases the SSH port reservation.
+- Re-enabling SSH generates a new password after the previous credentials have been revoked.
+
+The SSH server configuration permits password authentication for the codespace's `root` account and disables TCP forwarding, agent forwarding, X11 forwarding, stream-local forwarding, and tunnel access. Host-key checking remains part of the SSH protocol; clients may ask you to trust the server's host key the first time you connect.
+
+### SSH security warning
+
+SSH grants root-equivalent control **inside the PRoot filesystem**. PRoot is userspace isolation, not a hardened container or Android security boundary. The server binds to `0.0.0.0`, which means every reachable IPv4 interface can receive connection attempts. Use a trusted private network, keep the SSH password private, and do not configure router port forwarding or expose the listener to the public Internet. Disable SSH when it is not needed.
 
 ## Admin Web Panel (Wi-Fi LAN)
 
@@ -168,17 +257,17 @@ The Admin Web Panel lets you manage TermuxCodeSpace from a laptop, tablet, or an
 
 ### Enable and configure it
 
-1. Connect the client device to the phone hotspot or to the same trusted private Wi-Fi/LAN.
+1. Connect the client device to the phone hotspot or the same trusted private Wi-Fi/LAN.
 2. Run `./codespace.sh` on the phone and select **Admin Web Panel: OFF**.
 3. Choose the transport:
-   * **HTTP** — direct access to the panel. No TLS setup is required.
-   * **HTTPS** — the panel backend stays on `127.0.0.1`; use the [`http2https`](https://github.com/giriaryan694-a11y/http2https) reverse-proxy tool for browser-facing TLS.
+   - **HTTP:** direct access to the panel. No TLS setup is required.
+   - **HTTPS:** the panel backend stays on `127.0.0.1`; use the [`http2https`](https://github.com/giriaryan694-a11y/http2https) reverse-proxy tool for browser-facing TLS.
 4. Choose **All detected interfaces** or one discovered interface, such as `ap0` (phone hotspot) or `wlan0` (Wi-Fi). Addresses are detected with `ifconfig -a`, with `ip` as a fallback.
 5. Enter the randomly generated admin credential printed by Termux whenever the panel is enabled from the CLI. If the panel was automatically restarted quietly at launch, press lowercase `v` in the main menu to reveal the saved credential again.
 
 The admin credential is retained across panel off/on cycles and stored in `~/.termux-codespace/meta/.admin.pass` with restrictive permissions. Press lowercase `r` in the main menu to revoke it and generate a replacement.
 
-The choice is saved in `~/.termux-codespace/meta/` and is reused when the panel is automatically restarted. Disable the panel from the main menu when you are done.
+The selected panel settings are saved in `~/.termux-codespace/meta/` and reused when the panel is automatically restarted. Disable the panel from the main menu when you are done.
 
 ### HTTP mode
 
@@ -188,7 +277,7 @@ HTTP mode binds either to the selected interface's IPv4 address or to `0.0.0.0` 
 http://192.168.43.1:8787
 ```
 
-**Security:** HTTP is plaintext. The admin password, session cookie, terminal keystrokes/output, and dashboard data are not encrypted in transit. Use HTTP only on a trusted private home LAN where you trust every connected device. Do not use it on public/guest Wi-Fi, and do not expose the port with router port forwarding. A random password and CSRF protection do not encrypt network traffic.
+**Security:** HTTP is plaintext. The admin password, session cookie, terminal keystrokes/output, and dashboard data are not encrypted in transit. Use HTTP only on a trusted private LAN where you trust every connected device. Do not use it on public/guest Wi-Fi, and do not expose the port with router port forwarding. A random password and CSRF protection do not encrypt network traffic.
 
 ### HTTPS mode with http2https
 
@@ -206,10 +295,10 @@ python main.py
 
 When `http2https` asks for configuration, enter:
 
-* **Certificate title:** `TermuxCodeSpace Admin`
-* **Domains/IPs to secure:** the interface IP address(es) printed by Termux for your selected interface
-* **Internal HTTP port:** the Admin Panel's printed `127.0.0.1` backend port
-* **HTTPS port:** the HTTPS proxy port selected in TermuxCodeSpace
+- **Certificate title:** `TermuxCodeSpace Admin`
+- **Domains/IPs to secure:** the interface IP address(es) printed by Termux for your selected interface
+- **Internal HTTP port:** the Admin Panel's printed `127.0.0.1` backend port
+- **HTTPS port:** the HTTPS proxy port selected in TermuxCodeSpace
 
 Then open `https://<selected-LAN-IP>:<HTTPS-port>` from the laptop or other client device. Install/trust the generated certificate on that client device using the instructions in the `http2https` repository; otherwise the browser will warn that the certificate is not trusted.
 
@@ -217,24 +306,25 @@ The current `http2https` implementation binds its HTTPS listener to `0.0.0.0`. I
 
 ### Dashboard features
 
-* Create a codespace, set an optional storage quota, and start it
-* A **View** link appears only while a codespace is running. It opens `http://<same-host-as-admin-panel>:<codespace-port>/` in a new tab, using the exact IP/hostname you used to reach the dashboard. This keeps the link aligned with the hotspot or Wi-Fi interface the laptop is currently using. If the dashboard is opened through `localhost` or a loopback address on the phone itself, it falls back to the first active IPv4 address from the selected interface list.
-* The codeserver listener currently uses plain HTTP (`bind-addr 0.0.0.0:<port>`). Therefore, **View opens HTTP even when the Admin Panel itself uses HTTPS through `http2https`**; that HTTPS proxy is configured for the panel backend only. Use this direct codeserver URL on a trusted private LAN, and do not expose its port through router port forwarding.
-* Export any codespace from its action row; the archive is compressed in the background and automatically downloaded by the browser when ready
-* Track export compression, browser downloads, import uploads, and archive extraction in the **Exports & imports** tab
-* Use **Stop** on an active export or **Cancel** on an active import; cancellation is handled by the server and cleans up partial output
-* Use **Delete all exports** to remove saved archives and their metadata from the phone; currently running exports are skipped
-* Re-download previous exports from the saved-export list; archives remain in the phone's private `~/.termux-codespace/admin-exports/` directory until manually removed
-* Import `.tar.gz` / `.tgz` archives by choosing a file or dragging and dropping it into the import area, then choose a new codespace name
-* Start and stop codespaces; a **View** action appears only while a codespace is running and opens its code-server on the same LAN IP used to access the Admin Panel, at that codespace's assigned port
-* Permanently delete selected codespaces
-* View the selected codespace's HTTP and HTTPS proxy log
-* Edit block/allow domain rules, switch open/restricted network mode, and toggle its proxy from the dashboard
-* View and change soft or hard storage quotas from the dashboard (hard quotas depend on device support)
-* Reveal the currently stored password for an individual codespace from its **Password** action, then copy it from the credential dialog. Passwords are fetched only after admin authentication and a CSRF check; they are not included in the dashboard state response. Revealing a password does not rotate it.
-* Open an xterm.js browser terminal backed by a real PTY inside a selected PRoot codespace, with ANSI escape rendering, cursor movement, Backspace, Ctrl key combinations, copy/paste, and automatic terminal resize
-* Revoke and regenerate a codespace password; the same new password is used by code-server and the recovery manager
-* Revoke and regenerate the admin panel credential from **Settings**
+- Create a codespace, set an optional storage quota, and start it.
+- A **View** link appears only while a codespace is running. It opens `http://<same-host-as-admin-panel>:<codespace-port>/` in a new tab, using the exact IP/hostname used to reach the dashboard. If the dashboard is opened through `localhost` or a loopback address on the phone itself, it falls back to the first active IPv4 address from the selected interface list.
+- The code-server listener uses plain HTTP (`bind-addr 0.0.0.0:<port>`). **View opens HTTP even when the Admin Panel itself uses HTTPS through `http2https`**; that HTTPS proxy is configured for the panel backend only. Use this direct code-server URL on a trusted private LAN, and do not expose its port through router port forwarding.
+- Export any codespace from its action row; the archive is compressed in the background and automatically downloaded by the browser when ready.
+- Track export compression, browser downloads, import uploads, and archive extraction in the **Exports & imports** tab.
+- Use **Stop** on an active export or **Cancel** on an active import; cancellation is handled by the server and cleans up partial output.
+- Use **Delete all exports** to remove saved archives and their metadata from the phone; currently running exports are skipped.
+- Re-download previous exports from the saved-export list; archives remain in the phone's private `~/.termux-codespace/admin-exports/` directory until manually removed.
+- Import `.tar.gz` / `.tgz` archives by choosing a file or dragging and dropping it into the import area, then choose a new codespace name.
+- Start and stop codespaces; a **View** action appears only while a codespace is running.
+- Permanently delete selected codespaces.
+- View the selected codespace's HTTP and HTTPS proxy log.
+- Edit block/allow domain rules, switch open/restricted network mode, and toggle its proxy.
+- View and change soft or hard storage quotas from the dashboard (hard quotas depend on device support).
+- Reveal the currently stored code-server password from its **Password** action. Passwords are fetched only after admin authentication and a CSRF check; they are not included in the dashboard state response. Revealing a password does not rotate it.
+- Manage SSH sharing from each codespace row. View the SSH command and separate password, start an enabled listener, switch to SSH-only mode, or disable/revoke SSH access.
+- Open an xterm.js browser terminal backed by a real PTY inside a selected PRoot codespace.
+- Revoke and regenerate a codespace password; the same new password is used by code-server and the recovery manager.
+- Revoke and regenerate the admin panel credential from **Settings**.
 
 ### Codespace import and export
 
@@ -246,28 +336,29 @@ Import from the **Exports & imports** tab. Choose a `.tar.gz` / `.tgz` file or d
 
 For an active export, use **Stop** in Active transfers. The partial archive is removed, and if the codespace was running before export, the panel attempts to start it again after stopping the export process. Cancellation of an already-started browser download is controlled by the browser download UI.
 
-**Archive contents are sensitive.** The export contains the code-server password in `codespace.meta` and in the codeserver configuration inside the root filesystem. Store it privately and do not send it to people or upload it to a public repository. The current CLI archive format does not include separate Termux metadata such as network logs, domain allow/block lists, proxy state, or quota settings; those remain local to the source device and are initialized to defaults on import.
+**Archive contents are sensitive.** The export contains the code-server password in `codespace.meta` and in the code-server configuration inside the root filesystem. Store it privately and do not send it to people or upload it to a public repository. The current CLI archive format does not include separate Termux metadata such as network logs, domain allow/block lists, proxy state, SSH enablement/credentials, or quota settings; those remain local to the source device and are initialized to defaults on import. SSH private credentials are not included as separate export metadata.
 
 ### Browser terminal: xterm.js + PTY
 
 The Admin Panel terminal uses [xterm.js](https://xtermjs.org/) as the browser-side terminal emulator and launches an interactive Bash process through a real pseudo-terminal (PTY) inside the selected PRoot codespace. This is fundamentally different from a command textbox: keystrokes are forwarded to the PTY, and the PTY output (including ANSI control sequences) is rendered by xterm.js.
 
-* Backspace is sent as the terminal's configured erase character and is handled by the shell/PTY line discipline.
-* Enter, Tab, Escape, arrows, Home/End, Page Up/Down and Ctrl combinations are forwarded as terminal input. A mobile extra-key bar provides keys that are awkward to type on a phone keyboard.
-* ANSI colors, cursor movement, interactive prompts, terminal resizing, selection and browser copy/paste are supported by the terminal emulator. Full-screen applications should be substantially more usable than in the previous textarea-based interface, although Android/PRoot compatibility varies by application.
-* In direct **HTTP** mode, the browser uses an authenticated WebSocket for a low-latency, bidirectional PTY stream.
-* In **HTTPS** mode, the current `http2https` proxy does not tunnel WebSocket upgrade connections. The browser therefore uses authenticated HTTP input/output polling (140 ms interval) while retaining xterm.js rendering and PTY resize. This is functional but less responsive than WebSocket, especially for full-screen interactive programs.
-* The xterm.js and fit-addon libraries are loaded from jsDelivr, with an unpkg fallback. The browser needs internet access to load these libraries. No external terminal service receives shell input; the CDN provides the client-side JavaScript libraries only.
-* Disconnecting the terminal, signing out, expiring the admin session, or stopping the panel closes the PTY session. This build does not yet provide Cloud-Shell-style `tmux` persistence across browser reconnects.
+- Backspace is sent as the terminal's configured erase character and is handled by the shell/PTY line discipline.
+- Enter, Tab, Escape, arrows, Home/End, Page Up/Down, and Ctrl combinations are forwarded as terminal input. A mobile extra-key bar provides keys that are awkward to type on a phone keyboard.
+- ANSI colors, cursor movement, interactive prompts, terminal resizing, selection, and browser copy/paste are supported by the terminal emulator. Full-screen applications should be substantially more usable than in the previous textarea-based interface, although Android/PRoot compatibility varies by application.
+- In direct **HTTP** mode, the browser uses an authenticated WebSocket for a low-latency, bidirectional PTY stream.
+- In **HTTPS** mode, the current `http2https` proxy does not tunnel WebSocket upgrade connections. The browser therefore uses authenticated HTTP input/output polling (140 ms interval) while retaining xterm.js rendering and PTY resize. This is functional but less responsive than WebSocket, especially for full-screen interactive programs.
+- The xterm.js and fit-addon libraries are loaded from jsDelivr, with an unpkg fallback. The browser needs internet access to load these libraries. No external terminal service receives shell input; the CDN provides the client-side JavaScript libraries only.
+- Disconnecting the terminal, signing out, expiring the admin session, or stopping the panel closes the PTY session. This build does not yet provide Cloud-Shell-style `tmux` persistence across browser reconnects.
 
-Google Cloud Shell documents browser terminal features such as keyboard shortcuts, copy/paste, multiple terminal sessions and terminal preferences. TermuxCodeSpace adopts the browser-terminal/PTY model, but it is not a drop-in recreation of Cloud Shell's session-management infrastructure.
+Google Cloud Shell documents browser terminal features such as keyboard shortcuts, copy/paste, multiple terminal sessions, and terminal preferences. TermuxCodeSpace adopts the browser-terminal/PTY model, but it is not a drop-in recreation of Cloud Shell's session-management infrastructure.
 
 ### Credential revocation shortcuts
 
-* In the **main menu**, press lowercase `v` to display the saved admin panel credential in the Termux CLI.
-* In the **main menu**, press lowercase `r` to revoke the admin panel credential. The new credential is printed immediately; existing browser and terminal sessions are invalidated.
-* In **Manage Codespaces**, select a codespace and press lowercase `r` to rotate that codespace's credential. If it was running, it is restarted so the old password stops working.
-* Uppercase `R` remains the network restricted-mode shortcut. Case matters here, because apparently keyboards enjoy having opinions.
+- In the **main menu**, press lowercase `v` to display the saved admin panel credential in the Termux CLI.
+- In the **main menu**, press lowercase `r` to revoke the admin panel credential. The new credential is printed immediately; existing browser and terminal sessions are invalidated.
+- In **Manage Codespaces**, select a codespace and press lowercase `r` to rotate that codespace's code-server credential. If it was running, it is restarted so the old password stops working.
+- In **Manage Codespaces**, press lowercase `h` to manage SSH sharing and its separate credential.
+- Uppercase `R` remains the network restricted-mode shortcut. Case matters here.
 
 Turning the panel off stops its backend but retains its credential and selected transport/interface settings. In HTTPS mode, stop the separate `http2https` process with Ctrl+C in the terminal where it is running as well; TermuxCodeSpace does not own that external proxy process. Cleanup Everything stops the panel and removes its stored settings. Exiting the menu does not turn the panel off.
 
@@ -279,15 +370,15 @@ If a codespace is stopped because it exceeds its storage quota, TermuxCodeSpace 
 
 The recovery manager provides:
 
-* Browse the codespace filesystem
-* File sizes and recursive directory sizes
-* Full symbolic permissions such as `drwxr-xr-x`
-* Octal permissions such as `0755`
-* Modification timestamps
-* Delete files or directories
-* Parallel filesystem scanning for faster browsing
-* A PHP filesystem fallback if the Python scanner cannot be executed
-* No file creation, uploads, edits, or renames
+- Browse the codespace filesystem.
+- File sizes and recursive directory sizes.
+- Full symbolic permissions such as `drwxr-xr-x`.
+- Octal permissions such as `0755`.
+- Modification timestamps.
+- Delete files or directories.
+- Parallel filesystem scanning for faster browsing.
+- A PHP filesystem fallback if the Python scanner cannot be executed.
+- No file creation, uploads, edits, or renames.
 
 The recovery manager is intentionally restricted to deletion so it can be used to recover space safely after a quota stop.
 
@@ -304,15 +395,7 @@ Recovery File Manager for 'myproject' is up.
 
 ## Direct Shell Access
 
-For quick work on your phone, you can connect directly to a codespace without opening VS Code.
-
-Select a running codespace and press:
-
-```text
-c
-```
-
-You will enter the isolated Ubuntu environment directly from the Termux terminal.
+For quick work on your phone, select a running codespace and press `c`. You will enter the isolated Ubuntu environment directly from the Termux terminal.
 
 ```text
 Connecting to "myproject"...
@@ -320,17 +403,9 @@ Connecting to "myproject"...
 root@myproject:~#
 ```
 
-When finished, simply run:
+When finished, run `exit` or press **Ctrl+D** to return to the TermuxCodeSpace manager.
 
-```bash
-exit
-```
-
-or press **Ctrl+D**.
-
-You will automatically return to the TermuxCodeSpace manager.
-
-This provides a lightweight workflow for package management, Git operations, compiling code, and other terminal-based tasks without requiring a browser or large display. CLI sessions go through the same network proxy as code-server (when the proxy is enabled), so anything you `curl`, `git clone`, `apt install`, or `pip install` here shows up in the network log too.
+This provides a lightweight workflow for package management, Git operations, compiling code, and other terminal-based tasks without requiring a browser or large display. CLI sessions go through the same network proxy as code-server when the proxy is enabled, so commands such as `curl`, `git clone`, `apt install`, and `pip install` appear in the network log when they use the configured proxy.
 
 ## Accessing code-server
 
@@ -340,14 +415,14 @@ Once a codespace is running, the terminal will show something like this:
 Codespace 'myproject' is up.
   Local:    http://127.0.0.1:2000
   Network:  http://192.168.1.42:2000
-  Password: aB3xK9mQpL2wR7nT
+  Password: <generated-code-server-password>
 ```
 
 Use it like this:
 
-* On the same device: open `http://127.0.0.1:<port>`
-* On another device in the same network: open `http://<device-ip>:<port>`
-* Enter the generated password shown in the terminal
+- On the same device: open `http://127.0.0.1:<port>`.
+- On another device in the same network: open `http://<device-ip>:<port>`.
+- Enter the generated code-server password shown in the terminal.
 
 Passwords are also stored in:
 
@@ -357,14 +432,14 @@ Passwords are also stored in:
 
 ## Network Logging & Filtering
 
-Every codespace has its own forward proxy that starts and stops alongside it. The launcher points the container's `http_proxy` / `https_proxy` at it, so code-server, `c` shell sessions, and `apt` all route through it automatically — nothing to configure per-tool.
+Every codespace can have its own forward proxy that starts and stops alongside it. The launcher points the container's `http_proxy` / `https_proxy` at it, so code-server, `c` shell sessions, and `apt` route through it automatically when the proxy is enabled.
 
 ```text
-┌──────────────┐   http_proxy   ┌─────────────────┐        ┌────────────┐
-│  codespace    │   https_proxy  │  per-codespace    │───────▶│  internet  │
-│  (proot)      │───────────────▶│  proxy (Termux,   │        │            │
-│               │◀──────────────│  no root)         │◀───────│            │
-└──────────────┘                └─────────────────┘        └────────────┘
+┌──────────────┐   http_proxy   ┌──────────────────┐        ┌────────────┐
+│ codespace    │   https_proxy  │ per-codespace    │───────▶│ internet   │
+│ (proot)      │───────────────▶│ proxy (Termux,   │        │            │
+│              │◀──────────────│ no root)         │◀───────│            │
+└──────────────┘                └──────────────────┘        └────────────┘
                                         │
                                         ▼
                               ~/.termux-codespace/meta/
@@ -373,18 +448,18 @@ Every codespace has its own forward proxy that starts and stops alongside it. Th
 
 **What it can do:**
 
-* Log every request: timestamp, allow/deny verdict, method, host, port — for both plain HTTP and HTTPS (`CONNECT`)
-* Block or unblock individual domains (`b` menu)
-* Flip a codespace into "restricted" mode (`R`) — default-deny, only domains you've explicitly allowed can be reached; press `R` again to go back to open
-* Turn the proxy off entirely (`p`) for a codespace that needs to run fully direct — no logging, no filtering, until you switch it back on
-* Route `apt update` / `apt install` through the same proxy as everything else, via an `Acquire::http::Proxy` / `Acquire::https::Proxy` config written into the codespace automatically
-* Rewrite that codespace's `apt` sources to use `https://` mirrors instead of `http://`, so package downloads are encrypted end-to-end and not just tunnelled in the clear to the proxy
+- Log requests with timestamp, allow/deny verdict, method, host, and port for plain HTTP and HTTPS `CONNECT` traffic.
+- Block or unblock individual domains with the `b` menu.
+- Switch a codespace into restricted mode with `R` (default-deny); only explicitly allowed domains can be reached. Press `R` again to return to open mode.
+- Turn the proxy off with `p` for direct, unlogged, unfiltered networking.
+- Route `apt update` / `apt install` through the same proxy as everything else, via an `Acquire::http::Proxy` / `Acquire::https::Proxy` configuration written into the codespace.
+- Rewrite Ubuntu `apt` sources to use `https://` mirrors.
 
-**What it can't do (by design):**
+**What it cannot do (by design):**
 
-* It's a domain-level filter, not deep packet inspection. HTTPS is tunnelled via `CONNECT` and never decrypted, so only the hostname is ever visible — not the path, headers, or body.
-* It only sees traffic that respects the `http_proxy` / `https_proxy` environment variables (or, for `apt`, its own `Acquire::*::Proxy` settings). A process using raw sockets, a custom DNS resolver, or hardcoded IPs can bypass it.
-* It runs as a normal, unprivileged process on the Termux host — no `iptables`, no root, no network namespace tricks. That's intentional (keeps the whole setup rootless), but it's a cooperative proxy, not a transparent firewall.
+- It is a domain-level filter, not deep packet inspection. HTTPS is tunnelled via `CONNECT` and not decrypted, so only the hostname is visible, not the path, headers, or body.
+- It only sees traffic that respects the `http_proxy` / `https_proxy` environment variables (or, for `apt`, its own `Acquire::*::Proxy` settings). A process using raw sockets, a custom DNS resolver, or hardcoded IPs can bypass it.
+- It runs as a normal, unprivileged process on the Termux host. It does not use `iptables`, root, or network namespace tricks. It is a cooperative proxy, not a transparent firewall.
 
 ### Viewing the log
 
@@ -396,12 +471,12 @@ Network log: myproject
   Mode:   open
 
 [2026-08-12 10:14:02] ALLOW CONNECT   github.com:443
-[2026-08-12 10:14:03] ALLOW GET      raw.githubusercontent.com:443
+[2026-08-12 10:14:03] ALLOW GET       raw.githubusercontent.com:443
 [2026-08-12 10:14:04] ALLOW CONNECT   archive.ubuntu.com:443
 [2026-08-12 10:14:11] DENY  CONNECT   ads.example.com:443
 ```
 
-If the proxy has been turned off for that codespace (`p`), this screen shows `Proxy: disabled` instead, and the log simply won't be receiving new entries.
+If the proxy is off for that codespace (`p`), this screen shows `Proxy: disabled` and the log will not receive new entries.
 
 Press `Ctrl+C` to return to the menu.
 
@@ -414,29 +489,29 @@ Domain policy: myproject
   Mode: open (default-allow)
 
 Blocklist (always denied, both modes):
-   1  ads.example.com
+  1  ads.example.com
 
 Allowlist (only consulted in restricted mode):
   (empty)
 
 a) block a domain      x) unblock (remove from blocklist)
-w) allow a domain       y) remove from allowlist
+w) allow a domain      y) remove from allowlist
 q) back
 ```
 
-* Domains can be exact (`example.com`) or match all subdomains with a leading dot (`.example.com`).
-* The blocklist is always enforced, in both open and restricted mode.
-* The allowlist only matters once restricted mode is on.
-* Changes apply immediately — no restart needed.
-* This policy only has anything to enforce while the proxy itself is on (`p`); with the proxy off, traffic goes direct and bypasses block/allow lists entirely.
+- Domains can be exact (`example.com`) or match all subdomains with a leading dot (`.example.com`).
+- The blocklist is always enforced, in both modes.
+- The allowlist only matters once restricted mode is on.
+- Changes apply immediately; no restart is needed.
+- This policy only has anything to enforce while the proxy itself is on (`p`). With the proxy off, traffic goes direct and bypasses block/allow lists.
 
 ### Restricted mode
 
-Press `R` on a codespace to flip it into restricted (default-deny) mode. Only domains on its allowlist will be reachable; everything else gets a `403` from the proxy. Press `R` again to go back to open mode (blocklist-only).
+Press `R` on a codespace to switch it into restricted (default-deny) mode. Only domains on its allowlist will be reachable; everything else receives a `403` from the proxy. Press `R` again to return to open mode (blocklist-only).
 
 ### Turning the proxy on/off
 
-Press `p` on a codespace to turn its network proxy fully off, or back on:
+Press `p` on a codespace to turn its network proxy off or back on:
 
 ```text
 Network proxy for 'myproject' turned OFF.
@@ -445,16 +520,16 @@ Traffic will go direct (unlogged, unfiltered) until you turn it back on.
 
 A few things worth knowing:
 
-* This is separate from restricted mode (`R`). Restricted mode still needs the proxy running to enforce its policy — turning the proxy off with `p` bypasses logging *and* filtering entirely, regardless of `R`.
-* If the codespace is currently running, toggling `p` won't rewire an already-open shell or code-server session — the script will tell you to restart it (`t`, then start it again) for the change to fully apply.
-* The state is remembered per codespace (`~/.termux-codespace/meta/<name>.proxyenabled`), so it persists across restarts until you toggle it again.
+- This is separate from restricted mode (`R`). Restricted mode needs the proxy running to enforce its policy. Turning the proxy off with `p` bypasses logging and filtering, regardless of `R`.
+- If the codespace is currently running, toggling `p` will not rewire an already-open shell or code-server session. Restart the codespace (`t`, then start it again) for the change to fully apply.
+- The state is remembered per codespace in `~/.termux-codespace/meta/<name>.proxyenabled`.
 
 ### `apt` and HTTPS
 
 Two things happen automatically so `apt` behaves consistently with everything else in a codespace:
 
-1. **Sources are rewritten to `https://`.** The standard Ubuntu mirrors (`archive.ubuntu.com`, `security.ubuntu.com`, `ports.ubuntu.com`, and the country-code mirrors like `us.archive.ubuntu.com`) are switched from `http://` to `https://` in both the classic `sources.list` and the newer deb822 `*.sources` format. This happens once on the base image and again on every codespace clone, so it applies even if you import an older codespace.
-2. **`apt` is pointed at the local proxy.** As long as the codespace's proxy is on (`p`), an `Acquire::http::Proxy` / `Acquire::https::Proxy` config is written into `/etc/apt/apt.conf.d/95codespace-proxy` so `apt update` / `apt install` traffic shows up in the network log the same way `curl` or `git` traffic does. Turning the proxy off removes this file again, and `apt` falls back to a direct HTTPS connection.
+1. **Sources are rewritten to `https://`.** Standard Ubuntu mirrors, including `archive.ubuntu.com`, `security.ubuntu.com`, `ports.ubuntu.com`, and country-code mirrors, are switched from `http://` to `https://` in both classic `sources.list` and newer deb822 `*.sources` files. This happens on the base image and on every codespace clone.
+2. **`apt` is pointed at the local proxy.** While the codespace proxy is on (`p`), an `Acquire::http::Proxy` / `Acquire::https::Proxy` config is written into `/etc/apt/apt.conf.d/95codespace-proxy`. Turning the proxy off removes this file and `apt` falls back to a direct HTTPS connection.
 
 ## How It Works
 
@@ -464,21 +539,20 @@ First run:
         │
         ▼
   Base Ubuntu rootfs, apt sources switched to https://
-  ($PREFIX/var/lib/proot-distro/containers/ubuntu/rootfs)
         │
-        │  cp -a
+        │ cp -a
         ▼
   ~/.termux-codespace/codespaces/
     ├── project-a/
     ├── project-b/
     └── project-c/
         │
-        │  proot --rootfs=<clone> ...  (http_proxy/https_proxy → 127.0.0.1:<proxy-port>, if enabled)
-        ▼
-  code-server on port 2000, 2001, 2002 ...
+        ├── code-server on a unique web port
+        ├── optional proxy on a unique proxy port
+        └── optional sshd on a unique SSH port (0.0.0.0)
 ```
 
-Each codespace is a full independent Ubuntu filesystem. Changes made in one environment do not affect the others. Each codespace's network proxy, log, domain policy, and proxy on/off state are likewise independent.
+Each codespace is an independent Ubuntu filesystem. Changes made in one environment do not affect the others. Each codespace's network proxy, log, domain policy, SSH enablement, and quota settings are managed independently.
 
 ## File Structure
 
@@ -493,12 +567,11 @@ Each codespace is a full independent Ubuntu filesystem. Changes made in one envi
 │   │   ├── bin/
 │   │   ├── usr/
 │   │   ├── etc/
-│   │   │   └── apt/
-│   │   │       ├── sources.list          (rewritten to https://)
-│   │   │       └── apt.conf.d/
-│   │   │           └── 95codespace-proxy (present only while the proxy is on)
-│   │   ├── root/
-│   │   │   └── .config/code-server/config.yaml
+│   │   │   ├── apt/
+│   │   │   │   ├── sources.list
+│   │   │   │   └── apt.conf.d/95codespace-proxy
+│   │   │   └── ssh/sshd_config.codespace
+│   │   ├── root/.config/code-server/config.yaml
 │   │   ├── .l2s/
 │   │   └── tmp/
 │   └── backend-api/
@@ -521,8 +594,17 @@ Each codespace is a full independent Ubuntu filesystem. Changes made in one envi
     ├── myproject.netlog
     ├── myproject.netmode
     ├── myproject.blocklist
-    └── myproject.allowlist
+    ├── myproject.allowlist
+    ├── myproject.sshenabled
+    ├── myproject.sshonly
+    ├── myproject.sshport
+    ├── myproject.sshpass
+    ├── myproject.sshbindip
+    ├── myproject.ssh.pid
+    └── myproject.ssh.log
 ```
+
+The tree is representative. Some files are created only when the corresponding feature is enabled. SSH state and credentials are kept in Termux metadata and are not part of the normal codespace archive metadata.
 
 ## Troubleshooting
 
@@ -565,20 +647,46 @@ You can also run the launcher manually:
 bash ~/.termux-codespace/meta/<name>.launcher.sh
 ```
 
-### Network log is empty / requests aren't showing up
+### SSH will not start
 
-* Check whether the proxy is turned on for that codespace: on the codespace info screen, `Proxy:` should say `running`, not `disabled`. If it says `disabled`, press `p` to turn it back on.
-* Check `python3` is installed on the **Termux host** (not inside the codespace): `command -v python3`. Without it the proxy is skipped entirely and the codespace runs with unfiltered, unlogged networking.
-* Check the proxy actually started: `cat ~/.termux-codespace/meta/<name>.proxy.log`
-* Some tools ignore `http_proxy`/`https_proxy` (see [Network Logging & Filtering](#network-logging--filtering)) — those requests won't appear.
+Check the per-codespace SSH log:
 
-### A codespace can't reach anything after enabling restricted mode
+```bash
+cat ~/.termux-codespace/meta/<name>.ssh.log
+```
 
-That's expected — restricted mode is default-deny. Press `b` on that codespace and add the domains it needs (e.g. `.githubusercontent.com`, `pypi.org`, `.npmjs.org`, `archive.ubuntu.com`, `security.ubuntu.com`) to its allowlist, or press `R` again to go back to open mode.
+Confirm that the phone is connected to Wi-Fi or that its hotspot is enabled, and that Termux can detect a usable LAN IPv4 address. The daemon binds to `0.0.0.0`, but the CLI needs a detected LAN address to print a practical client connection command.
+
+Check whether the selected SSH port is listening and whether another service is using it:
+
+```bash
+ss -tln | grep ':<ssh-port>'
+```
+
+The SSH allocator normally selects a free port in `22000–22999` and checks saved codespace reservations. Do not manually assign the same port to multiple services.
+
+If a client reports a changed host key after you deliberately recreated the SSH host keys, remove the old host entry on that client with:
+
+```bash
+ssh-keygen -R '[<phone-lan-ip>]:<ssh-port>'
+```
+
+Only remove a saved host key after verifying that the server was intentionally re-created or its host key legitimately changed. Do not blindly accept an unexpected host-key change.
+
+### Network log is empty / requests are not showing up
+
+- Check whether the proxy is turned on for that codespace. On the codespace info screen, `Proxy:` should say `running`, not `disabled`. If it says `disabled`, press `p` to turn it back on.
+- Check that `python3` is installed on the **Termux host** (not inside the codespace): `command -v python3`. Without it the proxy is skipped and the codespace runs with unfiltered, unlogged networking.
+- Check that the proxy actually started: `cat ~/.termux-codespace/meta/<name>.proxy.log`.
+- Some tools ignore `http_proxy` / `https_proxy`; those requests will not appear.
+
+### A codespace cannot reach anything after enabling restricted mode
+
+That is expected: restricted mode is default-deny. Press `b` on that codespace and add the domains it needs (for example `.githubusercontent.com`, `pypi.org`, `.npmjs.org`, `archive.ubuntu.com`, and `security.ubuntu.com`) to its allowlist, or press `R` again to return to open mode.
 
 ### `apt update` fails or times out after turning the proxy on/off
 
-If you toggled `p` while the codespace was already running, its current shell or code-server session is still using the old environment. Stop the codespace (`t`) and start it again — the launcher regenerates the `http_proxy`/`https_proxy` exports and the `apt` proxy config from the current state each time it starts.
+If you toggled `p` while the codespace was already running, its current shell or code-server session is still using the old environment. Stop the codespace (`t`) and start it again. The launcher regenerates the `http_proxy` / `https_proxy` exports and `apt` proxy config from the current state each time it starts.
 
 ### Reset everything
 
@@ -588,16 +696,19 @@ proot-distro remove ubuntu
 ./codespace.sh
 ```
 
+This permanently removes all local codespaces, their data, credentials, logs, and settings. Back up anything important first.
+
 ## Auto-installed Dependencies
 
 The script checks for and uses:
 
-* `proot`
-* `proot-distro`
-* `bash`
-* `coreutils`
-* `findutils`
-* `python3` (host-side — powers the network log/filter proxy and Admin Web Panel)
+- `proot`
+- `proot-distro`
+- `bash`
+- `coreutils`
+- `findutils`
+- `python3` (host-side, for the network log/filter proxy and Admin Web Panel)
+- Ubuntu packages installed into the base image and/or individual codespaces as required, including `openssh-server` when SSH sharing is enabled
 
 ## License
 
