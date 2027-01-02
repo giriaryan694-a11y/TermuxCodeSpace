@@ -35,6 +35,8 @@ PROXY_PORT_RANGE_START=8000
 PROXY_PORT_RANGE_END=9000
 SSH_PORT_RANGE_START=22000
 SSH_PORT_RANGE_END=22999
+FM_PORT_RANGE_START=10000
+FM_PORT_RANGE_END=10999
 NETPROXY_SCRIPT="$BASE_DIR/proxy_server.py"
 ADMIN_SERVER_SCRIPT="$BASE_DIR/admin_panel.py"
 ADMIN_PANEL_PORT_START=8787
@@ -99,7 +101,7 @@ arrow_menu() {
             else echo "    ${options[$i]}"; fi
         done
         if [[ "$title" == "Manage Codespaces" ]]; then
-            echo; echo -e "${YELLOW}UP/DOWN move   Enter select   c CLI   h SSH share   n network log   b domain policy${RESET}"
+            echo; echo -e "${YELLOW}UP/DOWN move   Enter select   c CLI   h SSH share   f file explorer HTTP/HTTPS   n network log   b domain policy${RESET}"
             echo -e "${YELLOW}r revoke codespace creds   R restrict mode   p proxy   s quota   d delete   t stop   q back${RESET}"
         else
             echo; echo -e "${YELLOW}UP/DOWN move   Enter select   v view admin credential   r revoke admin credential   q exit${RESET}"
@@ -111,6 +113,7 @@ arrow_menu() {
             "")        ARROW_MENU_RESULT="select:$sel"; return 0 ;;
             c|C)       ARROW_MENU_RESULT="cli:$sel"; return 0 ;;
             h|H)       [[ "$title" == "Manage Codespaces" ]] && { ARROW_MENU_RESULT="ssh:$sel"; return 0; } ;;
+            f|F)       [[ "$title" == "Manage Codespaces" ]] && { ARROW_MENU_RESULT="fmprotocol:$sel"; return 0; } ;;
             n|N)       ARROW_MENU_RESULT="netlog:$sel"; return 0 ;;
             b|B)       ARROW_MENU_RESULT="domains:$sel"; return 0 ;;
             r)         ARROW_MENU_RESULT="revoke:$sel"; return 0 ;;
@@ -129,7 +132,7 @@ arrow_menu() {
 
 is_port_free() {
     local port="$1" f value
-    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport "$META_DIR"/*.fmport "$META_DIR"/*.fmbackendport; do
         [[ -f "$f" ]] || continue
         value=$(cat "$f" 2>/dev/null || true)
         [[ "$value" == "$port" ]] && return 1
@@ -163,7 +166,7 @@ is_proxy_port_free() {
     local port="$1" owner="${2:-}" f reserved
 
     # A proxy may not collide with a code-server or SSH port either.
-    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport "$META_DIR"/*.fmport "$META_DIR"/*.fmbackendport; do
         [[ -f "$f" ]] || continue
         if [[ -n "$owner" && "$f" == "$META_DIR/$owner.proxyport" ]]; then continue; fi
         reserved=$(cat "$f" 2>/dev/null || true)
@@ -218,7 +221,7 @@ is_ssh_port_free() {
     local port="$1" owner="${2:-}" f value
     [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
     (( port >= 1024 && port <= 65535 )) || return 1
-    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport "$META_DIR"/*.fmport "$META_DIR"/*.fmbackendport; do
         [[ -f "$f" ]] || continue
         [[ -n "$owner" && "$f" == "$META_DIR/$owner.sshport" ]] && continue
         value=$(cat "$f" 2>/dev/null || true)
@@ -241,7 +244,7 @@ is_ssh_port_free() {
 }
 
 reserve_ssh_port() {
-    local owner="$1" port saved="" tmp
+    local owner="$1" port="" saved="" tmp
     acquire_ssh_port_lock || return 1
     saved=$(cat "$META_DIR/$owner.sshport" 2>/dev/null || true)
     if [[ "$saved" =~ ^[0-9]{1,5}$ ]] && (( saved >= SSH_PORT_RANGE_START && saved <= SSH_PORT_RANGE_END )) && is_ssh_port_free "$saved" "$owner"; then
@@ -259,6 +262,55 @@ reserve_ssh_port() {
     tmp="$META_DIR/$owner.sshport.tmp.$BASHPID"
     printf '%s\n' "$port" > "$tmp" && chmod 600 "$tmp" 2>/dev/null || true
     mv -f "$tmp" "$META_DIR/$owner.sshport" || { rm -f "$tmp"; release_ssh_port_lock; return 1; }
+    release_ssh_port_lock
+    printf '%s\n' "$port"
+}
+
+
+is_filemanager_public_port_free() {
+    local port="$1" owner="${2:-}" f value
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+    (( port >= 1024 && port <= 65535 )) || return 1
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport "$META_DIR"/*.fmport "$META_DIR"/*.fmbackendport "$META_DIR/admin.httpsport"; do
+        [[ -f "$f" ]] || continue
+        [[ -n "$owner" && "$f" == "$META_DIR/$owner.fmport" ]] && continue
+        value=$(cat "$f" 2>/dev/null || true)
+        [[ "$value" == "$port" ]] && return 1
+    done
+    if command -v ss >/dev/null 2>&1; then
+        ss -tlnH 2>/dev/null | grep -Eq "(:|\])${port}([[:space:]]|$)" && return 1
+    elif command -v netstat >/dev/null 2>&1; then
+        netstat -tln 2>/dev/null | grep -Eq "(:|\])${port}([[:space:]]|$)" && return 1
+    else
+        python3 -c 'import socket,sys; s=socket.socket(); s.bind(("0.0.0.0", int(sys.argv[1]))); s.close()' "$port" >/dev/null 2>&1 || return 1
+    fi
+    return 0
+}
+
+reserve_filemanager_public_port() {
+    local owner="$1" port="" saved="" tmp
+    acquire_ssh_port_lock || return 1
+    saved=$(cat "$META_DIR/$owner.fmport" 2>/dev/null || true)
+    if [[ "$saved" =~ ^[0-9]{1,5}$ ]] && (( saved >= FM_PORT_RANGE_START && saved <= FM_PORT_RANGE_END )); then
+        # A healthy instance owns its already-reserved listener. Keep that
+        # reservation even though the OS correctly reports the port as busy.
+        if is_filemanager_running "$owner" || is_filemanager_public_port_free "$saved" "$owner"; then
+            port="$saved"
+        fi
+    fi
+    if [[ -z "$port" ]]; then
+        for (( port=FM_PORT_RANGE_START; port<=FM_PORT_RANGE_END; port++ )); do
+            if is_filemanager_public_port_free "$port" "$owner"; then break; fi
+        done
+        if (( port > FM_PORT_RANGE_END )); then
+            release_ssh_port_lock
+            echo "No free File Explorer port in ${FM_PORT_RANGE_START}-${FM_PORT_RANGE_END}" >&2
+            return 1
+        fi
+    fi
+    tmp="$META_DIR/$owner.fmport.tmp.$BASHPID"
+    printf '%s\n' "$port" > "$tmp" && chmod 600 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$META_DIR/$owner.fmport" || { rm -f "$tmp"; release_ssh_port_lock; return 1; }
     release_ssh_port_lock
     printf '%s\n' "$port"
 }
@@ -816,7 +868,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid
 <div class="layout"><aside><div class="nav-label">WORKSPACE</div><button class="nav active" data-page="overview"><span class="ico">◫</span>Overview</button><button class="nav" data-page="spaces"><span class="ico">▦</span>Codespaces</button><button class="nav" data-page="transfers"><span class="ico">⇅</span>Exports & imports</button><button class="nav" data-page="logs"><span class="ico">≋</span>Network logs</button><button class="nav" data-page="terminal"><span class="ico">›_</span>Terminal</button><div class="nav-label" style="margin-top:18px">SYSTEM</div><button class="nav" data-page="settings"><span class="ico">⚙</span>Settings</button></aside>
 <main>
 <div id="actionActivity" class="card action-activity hidden" aria-live="polite" aria-atomic="true"></div>
-<div id="page-overview" class="page"><div class="page-head"><div><h2>Overview</h2><p>Manage your local codespaces from another device on the same Wi-Fi.</p></div><button class="primary" onclick="openCreate()">＋ New codespace</button></div><div class="notice">Panel access is restricted to this phone's Wi-Fi IP. Keep this credential private and use a trusted local network. SSH sharing binds to a detected LAN IPv4 address and uses a unique unprivileged port per codespace. Do not configure router port forwarding.</div><div class="stats"><div class="stat"><div class="label">Total codespaces</div><div class="value" id="statTotal">0</div><div class="sub">Managed environments</div></div><div class="stat"><div class="label">Running</div><div class="value" id="statRunning">0</div><div class="sub">Active code-server instances</div></div><div class="stat"><div class="label">Proxy enabled</div><div class="value" id="statProxy">0</div><div class="sub">Network logging available</div></div><div class="stat"><div class="label">Panel status</div><div class="value" style="font-size:20px;color:var(--accent)">ONLINE</div><div class="sub">Authenticated session</div></div></div><div class="card"><div class="card-head"><div><h3>Codespace activity</h3><p>Quick actions for your environments</p></div><button class="small" onclick="showPage('spaces')">View all →</button></div><div id="overviewSpaces"></div></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
+<div id="page-overview" class="page"><div class="page-head"><div><h2>Overview</h2><p>Manage your local codespaces from another device on the same Wi-Fi.</p></div><button class="primary" onclick="openCreate()">＋ New codespace</button></div><div class="notice">Panel access is restricted to this phone's Wi-Fi IP. Keep this credential private and use a trusted local network. Use the Files action on a codespace to open its authenticated workspace explorer, where you can download files or create time-limited share links. SSH sharing binds to a detected LAN IPv4 address and uses a unique unprivileged port per codespace. Do not configure router port forwarding.</div><div class="stats"><div class="stat"><div class="label">Total codespaces</div><div class="value" id="statTotal">0</div><div class="sub">Managed environments</div></div><div class="stat"><div class="label">Running</div><div class="value" id="statRunning">0</div><div class="sub">Active code-server instances</div></div><div class="stat"><div class="label">Proxy enabled</div><div class="value" id="statProxy">0</div><div class="sub">Network logging available</div></div><div class="stat"><div class="label">Panel status</div><div class="value" style="font-size:20px;color:var(--accent)">ONLINE</div><div class="sub">Authenticated session</div></div></div><div class="card"><div class="card-head"><div><h3>Codespace activity</h3><p>Quick actions for your environments</p></div><button class="small" onclick="showPage('spaces')">View all →</button></div><div id="overviewSpaces"></div></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
 <div id="page-spaces" class="page hidden"><div class="page-head"><div><h2>Codespaces</h2><p>Create, import, export, start, stop, delete, or rotate credentials.</p></div><div class="toolbar"><button onclick="openImport()">＋ Import codespace</button><button class="primary" onclick="openCreate()">＋ New codespace</button></div></div><div class="card"><div class="card-head"><h3>All environments</h3><button class="small" onclick="loadState()">↻ Refresh</button></div><div id="spacesTable" class="table-wrap"></div></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
 <div id="page-transfers" class="page hidden"><div class="page-head"><div><h2>Exports & imports</h2><p>Track compression, uploads and extraction. Finished exports stay here until you remove them from Termux storage.</p></div><button class="small" onclick="refreshTransfers()">↻ Refresh</button></div>
 <div class="card"><div class="card-head"><div><h3>Active transfers</h3><p>Live progress from the phone and this browser</p></div></div><div id="activeTransfers" class="transfer-list"><div class="empty">No active transfers.</div></div></div>
@@ -863,7 +915,7 @@ function spaceRow(s){
  const primaryButton=busy?`<button class="small" disabled>${esc(primaryLabel)}</button>`:`<button class="small" onclick="spaceAction('${esc(s.name)}','${primaryAction}')">${primaryLabel}</button>`;
  const sshLabel=s.ssh_enabled?(s.ssh_running?'SSH details':'Start SSH'):'Share SSH';
  const sshPill=s.ssh_enabled?(s.ssh_running?`<span class="pill on">SSH on · ${esc(s.ssh_port||'—')}</span>`:`<span class="pill warn">SSH enabled · stopped</span>`):'<span class="pill off">SSH off</span>';
- return `<tr><td><div class="space-name">${esc(s.name)}</div><div class="space-port">Web port ${esc(s.port||'—')} · ${esc(quota)}</div></td><td>${status}</td><td>${proxy}<div class="space-port">${net} network mode</div><div class="space-port">${sshPill}</div></td><td><div class="actions">${viewAction}${primaryButton}<button class="small" ${lock} onclick="showPage('logs');$('logSpace').value='${esc(s.name)}';loadLogs()">Logs</button><button class="small" ${lock} onclick="openTerminalFor('${esc(s.name)}')">CLI</button><button class="small" ${lock} onclick="manageSsh('${esc(s.name)}')">${sshLabel}</button><button class="small" ${lock} onclick="openDomainPolicy('${esc(s.name)}')">Policy</button><button class="small" ${lock} onclick="toggleRestrict('${esc(s.name)}')">${s.netmode==='restricted'?'Open mode':'Restrict'}</button><button class="small" ${lock} onclick="toggleProxy('${esc(s.name)}')">Proxy ${s.proxy?'off':'on'}</button><button class="small" ${lock} onclick="openQuota('${esc(s.name)}')">Quota</button><button class="small" ${lock} onclick="downloadExport('${esc(s.name)}')">Export</button><button class="small" ${lock} onclick="revealSpacePassword('${esc(s.name)}')">Password</button><button class="small" ${lock} onclick="spaceAction('${esc(s.name)}','revoke')">Revoke</button><button class="small danger" ${lock} onclick="deleteSpace('${esc(s.name)}')">Delete</button></div></td></tr>`
+ return `<tr><td><div class="space-name">${esc(s.name)}</div><div class="space-port">Web port ${esc(s.port||'—')} · ${esc(quota)}</div></td><td>${status}</td><td>${proxy}<div class="space-port">${net} network mode</div><div class="space-port">${sshPill}</div></td><td><div class="actions">${viewAction}${primaryButton}<button class="small primary" ${lock} onclick="openFileExplorer('${esc(s.name)}')">Files ↗</button><button class="small" ${lock} onclick="showPage('logs');$('logSpace').value='${esc(s.name)}';loadLogs()">Logs</button><button class="small" ${lock} onclick="openTerminalFor('${esc(s.name)}')">CLI</button><button class="small" ${lock} onclick="manageSsh('${esc(s.name)}')">${sshLabel}</button><button class="small" ${lock} onclick="openDomainPolicy('${esc(s.name)}')">Policy</button><button class="small" ${lock} onclick="toggleRestrict('${esc(s.name)}')">${s.netmode==='restricted'?'Open mode':'Restrict'}</button><button class="small" ${lock} onclick="toggleProxy('${esc(s.name)}')">Proxy ${s.proxy?'off':'on'}</button><button class="small" ${lock} onclick="openQuota('${esc(s.name)}')">Quota</button><button class="small" ${lock} onclick="downloadExport('${esc(s.name)}')">Export</button><button class="small" ${lock} onclick="revealSpacePassword('${esc(s.name)}')">Password</button><button class="small" ${lock} onclick="spaceAction('${esc(s.name)}','revoke')">Revoke</button><button class="small danger" ${lock} onclick="deleteSpace('${esc(s.name)}')">Delete</button></div></td></tr>`
 }
 async function loadState(){try{const d=await api('/api/state');spaces=d.spaces||[];viewHosts=Array.isArray(d.view_hosts)?d.view_hosts:[];$('statTotal').textContent=spaces.length;$('statRunning').textContent=spaces.filter(s=>s.running).length;$('statProxy').textContent=spaces.filter(s=>s.proxy).length;const html=spaces.length?`<table><thead><tr><th>Codespace</th><th>Status</th><th>Network</th><th>Actions</th></tr></thead><tbody>${spaces.map(spaceRow).join('')}</tbody></table>`:'<div class="empty">No codespaces yet. Create your first environment.</div>';$('spacesTable').innerHTML=html;$('overviewSpaces').innerHTML=spaces.length?`<table><thead><tr><th>Codespace</th><th>Status</th><th>Network</th><th>Actions</th></tr></thead><tbody>${spaces.slice(0,5).map(spaceRow).join('')}</tbody></table>`:'<div class="empty">No environments found.</div>';fillSpaceSelects()}catch(e){toast(e.message)}}
 function fillSpaceSelects(){for(const id of ['logSpace','terminalSpace']){const el=$(id),old=el.value;el.innerHTML=spaces.map(s=>`<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('');if(spaces.some(s=>s.name===old))el.value=old}}
@@ -877,6 +929,7 @@ function trackActionJob(job){activeActionJobs.set(job.id,job);lastActionJob=null
 async function pollActionJob(id){while(activeActionJobs.has(id)){try{const job=await api(`/api/action/status?id=${encodeURIComponent(id)}`);activeActionJobs.set(id,job);lastActionJob=null;renderActionActivity();if(['complete','failed'].includes(job.status)){activeActionJobs.delete(id);lastActionJob=job;renderActionActivity();await loadState();if(['ssh-enable','ssh-only'].includes(job.action)){try{const info=await api(`/api/ssh-info?name=${encodeURIComponent(job.name)}`);showSshDetails(info)}catch(e){toast(e.message)}}else if(job.password)showSecret(`${job.name} ${job.action==='create'?'created':'credential rotated'}`,job.password,job.action==='create'?`Code-server URL: http://${location.hostname}:${job.port}\nSave this credential. It is stored privately on the phone.`:'Code-server and recovery manager now use this new credential.');toast(job.message||(job.status==='complete'?'Action completed':job.error||'Action failed'));return}}catch(e){if(String(e.message).includes('Session expired')||!csrf){activeActionJobs.delete(id);renderActionActivity();return}if(String(e.message).includes('Action not found')){lastActionJob={...(activeActionJobs.get(id)||{}),status:'failed',stage_label:'Backend no longer has this job',error:e.message};activeActionJobs.delete(id);renderActionActivity();toast(e.message);return}const current=activeActionJobs.get(id);if(current){activeActionJobs.set(id,{...current,stage_label:'Connection interrupted; retrying backend status…'});renderActionActivity()}}await new Promise(resolve=>setTimeout(resolve,1100))}}
 async function submitSpaceAction(payload){const d=await api('/api/action',{method:'POST',body:JSON.stringify(payload)});if(!d.id)throw new Error('Backend did not return an action ID');trackActionJob(d)}
 async function spaceAction(name,action,extra={}){if(actionForSpace(name)){toast(`Live status for ${name} is shown in Backend activity`);return}try{await submitSpaceAction({action,name,...extra})}catch(e){toast(e.message)}}
+async function openFileExplorer(name){const popup=window.open('about:blank','_blank');try{const d=await api('/api/file-explorer',{method:'POST',body:JSON.stringify({name})});if(!d.url)throw new Error('Backend did not return a File Explorer URL');if(popup){popup.location.replace(d.url);}else{window.location.assign(d.url);}const loginHint=d.auth==='ssh'?'SSH password':'codespace password';if(d.fingerprint)toast(`File Explorer ready. Sign in with the ${loginHint}. HTTPS SHA-256 fingerprint: ${d.fingerprint}`);else toast(`File Explorer ready. Sign in with the ${loginHint}.`);}catch(e){if(popup)popup.close();toast(e.message)}}
 async function manageSsh(name){const s=spaces.find(x=>x.name===name);if(!s)return;if(s.ssh_enabled&&s.ssh_running){try{showSshDetails(await api(`/api/ssh-info?name=${encodeURIComponent(name)}`))}catch(e){toast(e.message)}return}const message=s.ssh_enabled?'Restart the SSH-only listener for this codespace?':'Enable SSH-only access with an SSH listener bound to 0.0.0.0 (all IPv4 interfaces)? This grants a root shell inside the PRoot codespace. Use trusted networks only and do not expose the port to the Internet.';if(!confirm(message))return;await spaceAction(name,'ssh-enable')}
 function showSshDetails(d){const command=`ssh -p ${d.port} ${d.user}@${d.host}`,textValue=`${command}\nPassword: ${d.password}`;const bindList=(d.hosts||[]).map(x=>esc(x)).join(', ');const modeText=d.ssh_only?'SSH-only mode is active; the web editor is stopped.':(d.web_running?'SSH is active alongside the web editor.':'The web editor is currently stopped.');const switchButton=!d.ssh_only&&d.web_running?`<button onclick="switchSshOnly('${esc(d.name)}')">Switch to SSH-only</button>`:'';modal(`SSH access · ${esc(d.name)}`,`<p>${d.running?'SSH listener is running.':'SSH is enabled, but the listener is currently stopped.'} ${modeText} The SSH daemon binds to <code>${esc(d.bind_address||'0.0.0.0')}</code> on all IPv4 interfaces. Any device that can reach this port can attempt authentication. It grants root-equivalent access inside the PRoot environment; PRoot is not a security boundary.</p><p><strong>Connection:</strong> <code>${esc(command)}</code></p><p class="muted">Client address: ${bindList||esc(d.host)} · Listener: ${esc(d.bind_address||'0.0.0.0')}</p><div class="secret" id="secretValue">${esc(textValue)}</div><p class="muted">The SSH password is separate from the code-server password. Keep it private.</p>`,`<button class="danger" onclick="disableSsh('${esc(d.name)}')">Disable SSH</button>${switchButton}<button onclick="closeModal()">Close</button><button class="primary" onclick="copySecret()">Copy connection details</button>`)}
 async function switchSshOnly(name){if(!confirm(`Stop the web editor for ${name} and leave SSH as the only codespace access service?`))return;closeModal();await spaceAction(name,'ssh-only')}
@@ -2648,6 +2701,26 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(403, {"error": "Invalid CSRF token"})
             return
 
+        if parsed.path == "/api/file-explorer":
+            name = str(body.get("name", ""))
+            if not STATE.valid_name(name):
+                self.send_json(400, {"error": "Unknown codespace"})
+                return
+            try:
+                STATE.run_action("filemanager-start", name, timeout=120)
+                url_file = STATE.meta / f"{name}.fm.url"
+                url = url_file.read_text(encoding="utf-8").strip() if url_file.is_file() else ""
+                if not url.startswith(("http://", "https://")):
+                    raise RuntimeError("The File Explorer started without a valid network URL. Check the codespace file-manager log.")
+                fingerprint_file = STATE.meta / f"{name}.fm.fingerprint"
+                fingerprint = fingerprint_file.read_text(encoding="utf-8").strip() if fingerprint_file.is_file() else ""
+                auth_file = STATE.meta / f"{name}.fm.auth"
+                file_auth = auth_file.read_text(encoding="utf-8").strip() if auth_file.is_file() else "code-server"
+                self.send_json(200, {"ok": True, "name": name, "url": url, "fingerprint": fingerprint, "auth": file_auth, "message": "File Explorer is ready."})
+            except (RuntimeError, OSError, ValueError) as exc:
+                self.send_json(400, {"error": str(exc)[:900]})
+            return
+
         if parsed.path == "/api/transfer/cancel":
             transfer_id = str(body.get("id", ""))
             if not re.fullmatch(r"[a-f0-9]{24}", transfer_id):
@@ -3040,7 +3113,7 @@ stop_admin_panel() {
 
 is_admin_port_free() {
     local port="$1" ip="$2" f value
-    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport; do
+    for f in "$META_DIR"/*.port "$META_DIR"/*.proxyport "$META_DIR"/*.sshport "$META_DIR"/*.fmport "$META_DIR"/*.fmbackendport; do
         [[ -f "$f" && "$f" != "$META_DIR/admin.port" ]] || continue
         value=$(cat "$f" 2>/dev/null || true)
         [[ "$value" == "$port" ]] && return 1
@@ -3560,7 +3633,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
             self._send_simple(502, "Upstream connection failed: {}".format(exc))
             return
 
-        self.send_response(200, "Connection Established")
+        # CONNECT switches this socket from HTTP to a raw bidirectional tunnel.
+        # Do not add a response body or a content-length header here.
+        self.send_response_only(200, "Connection Established")
         self.end_headers()
         self.wfile.flush()
         self.close_connection = True
@@ -3799,42 +3874,119 @@ is_quota_watchdog_running() {
     [[ -f "$pidfile" ]] || return 1
     local pid; pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
     if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then rm -f "$pidfile"; return 1; fi
-    if [[ -r "/proc/$pid/cmdline" ]]; then
-        local cmdline; cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
-        if [[ "$cmdline" == *"inotifywait"* || "$cmdline" == *"sleep"* ]]; then return 0; fi
+    if [[ -r "/proc/$pid/environ" ]]; then
+        if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -Fxq "TCS_QUOTA_WATCHDOG=$name"; then
+            return 0
+        fi
         rm -f "$pidfile"; return 1
     fi
     return 0
 }
 
+quota_usage_exceeded() {
+    local name="$1" rootfs="$CODESPACES_DIR/$1" quota used avail
+    quota=$(get_quota_mb "$name")
+    [[ "$quota" -gt 0 ]] || return 1
+    if is_hard_quota "$name"; then
+        avail=$(df -Pk "$rootfs" 2>/dev/null | awk 'NR==2 {print $4; exit}')
+        if [[ "$avail" =~ ^[0-9]+$ ]]; then
+            (( avail <= 8192 )) && return 0
+            return 1
+        fi
+        used=$(get_codespace_size_mb "$name")
+        [[ "$used" =~ ^[0-9]+$ ]] && (( used >= quota ))
+        return $?
+    fi
+    used=$(get_codespace_size_mb "$name")
+    [[ "$used" =~ ^[0-9]+$ ]] && (( used > quota ))
+}
+
 start_quota_watchdog() {
     local name="$1"; ensure_quota_files "$name"
-    is_hard_quota "$name" && return 0
     local quota; quota=$(get_quota_mb "$name")
     [[ "$quota" -eq 0 ]] && return 0
     is_quota_watchdog_running "$name" && return 0
     local rootfs="$CODESPACES_DIR/$name"
     local events_file="$META_DIR/$name.quota.events"
     : > "$events_file"
+
     _quota_check_once() {
-        is_running "$name" || return 2
-        is_hard_quota "$name" && return 2
-        local q used ts; q=$(get_quota_mb "$name")
+        [[ -d "$rootfs" ]] || return 2
+        local web_live=0 ssh_live=0 fm_live=0 used q ts resume saved_sshonly
+        is_running "$name" && web_live=1
+        is_ssh_running "$name" && ssh_live=1
+        is_filemanager_running "$name" && fm_live=1
+        [[ -f "$META_DIR/$name.quota.exceeded" ]] || {
+            [[ "$web_live" -eq 1 || "$ssh_live" -eq 1 || "$fm_live" -eq 1 ]] || return 2
+        }
+        q=$(get_quota_mb "$name")
         [[ "$q" -eq 0 ]] && return 2
         used=$(get_codespace_size_mb "$name")
-        if [[ -n "$used" && "$used" -gt "$q" ]]; then
+
+        if quota_usage_exceeded "$name"; then
+            if [[ ! -f "$META_DIR/$name.quota.exceeded" ]]; then
+                ts=$(date "+%Y-%m-%d %H:%M:%S")
+                echo "[$ts] QUOTA EXCEEDED: ${used:-unknown}MB / ${q}MB" >> "$META_DIR/$name.quota.log"
+                resume=no
+                if [[ "$web_live" -eq 1 ]]; then
+                    resume=web
+                    [[ "$(cat "$META_DIR/$name.sshonly" 2>/dev/null || true)" == on ]] && resume=ssh-only
+                elif [[ "$ssh_live" -eq 1 ]]; then
+                    resume=ssh-only
+                fi
+                printf '%s\n' "$resume" > "$META_DIR/$name.quota.resume"
+                chmod 600 "$META_DIR/$name.quota.resume" 2>/dev/null || true
+                touch "$META_DIR/$name.quota.exceeded"
+                write_quota_gate_state "$name" 1 || true
+
+                # Stop the web IDE but retain the SSH daemon. Its ForceCommand
+                # gate permits authentication only to display this recovery notice.
+                stop_codespace "$name" --no-fm --keep-ssh
+                if is_ssh_running "$name"; then
+                    # Restart the listener to disconnect sessions established before
+                    # the quota event; new sessions will hit the quota gate.
+                    stop_codespace_ssh "$name" --keep-mount
+                    start_codespace_ssh "$name" || true
+                fi
+                start_filemanager "$name" || echo "[$ts] File explorer failed to start" >> "$META_DIR/$name.quota.log"
+                write_quota_gate_state "$name" 1 || true
+            elif ! is_filemanager_running "$name"; then
+                start_filemanager "$name" || true
+                write_quota_gate_state "$name" 1 || true
+            fi
+            return 0
+        fi
+
+        if [[ -f "$META_DIR/$name.quota.exceeded" ]]; then
             ts=$(date "+%Y-%m-%d %H:%M:%S")
-            echo "[$ts] QUOTA EXCEEDED: ${used}MB > ${q}MB" >> "$META_DIR/$name.quota.log"
-            touch "$META_DIR/$name.quota.exceeded"
-            stop_codespace "$name"
-            return 1
+            echo "[$ts] QUOTA RECOVERED: ${used:-unknown}MB / ${q}MB" >> "$META_DIR/$name.quota.log"
+            resume=$(cat "$META_DIR/$name.quota.resume" 2>/dev/null || echo no)
+            rm -f "$META_DIR/$name.quota.exceeded" "$META_DIR/$name.quota.resume"
+            write_quota_gate_state "$name" 0 || true
+            stop_filemanager "$name" 2>/dev/null || true
+            case "$resume" in
+                web)
+                    start_codespace "$name" --quiet || true
+                    ;;
+                ssh-only)
+                    if [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == on ]]; then
+                        switch_codespace_to_ssh_only "$name" >/dev/null 2>&1 || true
+                    fi
+                    ;;
+            esac
+            return 0
         fi
         return 0
     }
+
+    local previous_watchdog_name="${TCS_QUOTA_WATCHDOG:-}"
+    export TCS_QUOTA_WATCHDOG="$name"
     (
         local iw_pid=""
         if command -v inotifywait >/dev/null 2>&1; then
-            inotifywait -m -r -q -e close_write,create,moved_to,delete,modify --exclude '/(proc|sys|dev|tmp|run)(/|$)' "$rootfs" >> "$events_file" 2>>"$META_DIR/$name.quota.log" &
+            inotifywait -m -r -q -e close_write,create,moved_to,delete,modify \
+                --exclude '/(proc|sys|dev|tmp|run)(/|$)' "$rootfs" \
+                >> "$events_file" 2>>"$META_DIR/$name.quota.log" &
             iw_pid=$!
             sleep 1
             if ! kill -0 "$iw_pid" 2>/dev/null; then iw_pid=""; fi
@@ -3856,7 +4008,10 @@ start_quota_watchdog() {
         fi
         rm -f "$events_file"
     ) &
-    echo $! > "$META_DIR/$name.quota.pid"
+    local watchdog_pid=$!
+    if [[ -n "$previous_watchdog_name" ]]; then export TCS_QUOTA_WATCHDOG="$previous_watchdog_name"; else unset TCS_QUOTA_WATCHDOG; fi
+    printf '%s\n' "$watchdog_pid" > "$META_DIR/$name.quota.pid"
+    chmod 600 "$META_DIR/$name.quota.pid" 2>/dev/null || true
 }
 
 stop_quota_watchdog() {
@@ -3869,6 +4024,61 @@ stop_quota_watchdog() {
     if command -v pkill >/dev/null 2>&1; then pkill -f "inotifywait.*${CODESPACES_DIR}/${name}\$" 2>/dev/null || true; fi
 }
 
+quota_gate_reconcile() {
+    local name="$1" quota resume web_live=0 ssh_live=0 ts
+    quota=$(get_quota_mb "$name")
+
+    if [[ -f "$META_DIR/$name.quota.exceeded" ]]; then
+        if [[ "$quota" -gt 0 ]] && quota_usage_exceeded "$name"; then
+            write_quota_gate_state "$name" 1 || true
+            start_filemanager "$name" || true
+            start_quota_watchdog "$name"
+            return 0
+        fi
+
+        resume=$(cat "$META_DIR/$name.quota.resume" 2>/dev/null || echo no)
+        rm -f "$META_DIR/$name.quota.exceeded" "$META_DIR/$name.quota.resume"
+        write_quota_gate_state "$name" 0 || true
+        stop_filemanager "$name" 2>/dev/null || true
+        case "$resume" in
+            web) start_codespace "$name" --quiet || true ;;
+            ssh-only)
+                [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == on ]] && switch_codespace_to_ssh_only "$name" >/dev/null 2>&1 || true
+                ;;
+        esac
+    elif [[ "$quota" -gt 0 ]] && quota_usage_exceeded "$name"; then
+        is_running "$name" && web_live=1
+        is_ssh_running "$name" && ssh_live=1
+        resume=no
+        if [[ "$web_live" -eq 1 ]]; then
+            resume=web
+            [[ "$(cat "$META_DIR/$name.sshonly" 2>/dev/null || true)" == on ]] && resume=ssh-only
+        elif [[ "$ssh_live" -eq 1 ]]; then
+            resume=ssh-only
+        fi
+        printf '%s\n' "$resume" > "$META_DIR/$name.quota.resume"
+        chmod 600 "$META_DIR/$name.quota.resume" 2>/dev/null || true
+        touch "$META_DIR/$name.quota.exceeded"
+        write_quota_gate_state "$name" 1 || true
+        ts=$(date "+%Y-%m-%d %H:%M:%S")
+        echo "[$ts] QUOTA LIMIT CHANGED: access locked at $(get_codespace_size_mb "$name")MB / ${quota}MB" >> "$META_DIR/$name.quota.log"
+        # Disconnect existing sessions and leave only the forced-command SSH gate.
+        stop_codespace "$name" --no-fm --keep-ssh
+        if [[ "$ssh_live" -eq 1 ]]; then
+            stop_codespace_ssh "$name" --keep-mount
+            start_codespace_ssh "$name" || true
+        fi
+        start_filemanager "$name" || true
+        write_quota_gate_state "$name" 1 || true
+    fi
+
+    if [[ "$quota" -eq 0 ]]; then
+        stop_quota_watchdog "$name"
+    elif is_running "$name" || is_ssh_running "$name" || is_filemanager_running "$name"; then
+        start_quota_watchdog "$name"
+    fi
+    return 0
+}
 hard_quota_supported() {
     if [[ -f "$HARD_QUOTA_CAPABILITY_FILE" ]]; then [[ "$(cat "$HARD_QUOTA_CAPABILITY_FILE" 2>/dev/null)" == "yes" ]]; return; fi
     local result="no"
@@ -3984,6 +4194,7 @@ set_quota_interactive() {
             [[ "$q" -eq 0 ]] && stop_quota_watchdog "$name" || { is_running "$name" && start_quota_watchdog "$name"; }
         fi
     fi
+    quota_gate_reconcile "$name"
     press_any_key
 }
 
@@ -4160,10 +4371,29 @@ stop_network_proxy() {
     rm -f "$pidfile"
 }
 
+reconcile_codespace_proxy() {
+    local name="$1" rootfs="$CODESPACES_DIR/$1" proxy_port=""
+    [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$rootfs" ]] || { echo "Unknown codespace '$name'" >&2; return 1; }
+    ensure_network_files "$name"
+    if is_proxy_enabled "$name"; then
+        start_network_proxy "$name" || { echo "Proxy is enabled but the listener could not start for '$name'." >&2; return 1; }
+        proxy_port=$(cat "$META_DIR/$name.proxyport" 2>/dev/null || true)
+        [[ "$proxy_port" =~ ^[0-9]{1,5}$ ]] && (( proxy_port >= 1 && proxy_port <= 65535 )) || { echo "Invalid proxy port for '$name'." >&2; return 1; }
+        write_apt_proxy_conf "$rootfs" "$proxy_port" on
+        write_shell_proxy_conf "$rootfs" "$proxy_port" on
+    else
+        stop_network_proxy "$name"
+        write_apt_proxy_conf "$rootfs" "" off
+        write_shell_proxy_conf "$rootfs" "" off
+    fi
+    return 0
+}
+
 FILEMANAGER_SCRIPT="$BASE_DIR/filemanager.php"
+FILEMANAGER_PROXY_SCRIPT="$BASE_DIR/filemanager_proxy.py"
 
 ensure_filemanager_script() {
-    local marker="$BASE_DIR/.filemanager_v6"
+    local marker="$BASE_DIR/.filemanager_v9"
 
     if [[ -f "$FILEMANAGER_SCRIPT" && -f "$marker" ]]; then
         return 0
@@ -4179,7 +4409,8 @@ if (!defined('SCANDIR_SORT_NONE')) {
 
 $cookieSecure =
     (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
-    (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    (($_SERVER['REMOTE_ADDR'] ?? '') === '127.0.0.1' &&
+     (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'));
 
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
@@ -4214,6 +4445,8 @@ header('Pragma: no-cache');
 
 $rootfs = getenv('FM_ROOTFS') ?: '/';
 $passFile = getenv('FM_PASS_FILE') ?: '';
+$shareFile = getenv('FM_SHARE_FILE') ?: (__DIR__ . '/shares.json');
+$publicBaseUrl = rtrim((string)(getenv('FM_PUBLIC_URL') ?: ''), '/');
 $csName = getenv('FM_NAME') ?: 'codespace';
 
 $authPass = '';
@@ -4423,6 +4656,53 @@ function verify_password($input, $stored) {
     return hash_equals($stored, $input);
 }
 
+function fm_rate_limit($result = 'check') {
+    $dir = __DIR__ . '/rate-limit';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        return ['locked' => false, 'retry_after' => 0];
+    }
+
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+    $file = $dir . '/' . hash('sha256', $ip) . '.json';
+    $fp = @fopen($file, 'c+');
+    if ($fp === false) {
+        return ['locked' => false, 'retry_after' => 0];
+    }
+
+    @chmod($file, 0600);
+    $state = ['attempts' => 0, 'locked_until' => 0];
+    if (@flock($fp, LOCK_EX)) {
+        rewind($fp);
+        $raw = stream_get_contents($fp);
+        $saved = json_decode((string)$raw, true);
+        if (is_array($saved)) {
+            $state['attempts'] = max(0, (int)($saved['attempts'] ?? 0));
+            $state['locked_until'] = max(0, (int)($saved['locked_until'] ?? 0));
+        }
+
+        $now = time();
+        if ($result === 'success') {
+            $state = ['attempts' => 0, 'locked_until' => 0];
+        } elseif ($result === 'failure' && $now >= $state['locked_until']) {
+            $state['attempts']++;
+            if ($state['attempts'] >= 8) {
+                $state['attempts'] = 0;
+                $state['locked_until'] = $now + 300;
+            }
+        }
+
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, json_encode($state));
+        fflush($fp);
+        flock($fp, LOCK_UN);
+    }
+    fclose($fp);
+
+    $retry = max(0, (int)$state['locked_until'] - time());
+    return ['locked' => $retry > 0, 'retry_after' => $retry];
+}
+
 function del_tree($path) {
     if (is_link($path)) {
         return @unlink($path);
@@ -4478,6 +4758,73 @@ function del_tree($path) {
     }
 
     return true;
+}
+
+function share_store_read_locked($fp) {
+    rewind($fp);
+    $raw = stream_get_contents($fp);
+    $decoded = json_decode((string)$raw, true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function share_store_write_locked($fp, $data) {
+    $json = json_encode($data, JSON_UNESCAPED_SLASHES);
+    if (!is_string($json)) {
+        return false;
+    }
+    rewind($fp);
+    if (!ftruncate($fp, 0)) {
+        return false;
+    }
+    $written = fwrite($fp, $json);
+    fflush($fp);
+    return $written === strlen($json);
+}
+
+function stream_shared_file($rel, $rootfs, $rootReal) {
+    $target = safe_path($rel, $rootfs, false);
+    if ($target === null || !is_file($target) || is_link($target)) {
+        http_response_code(404);
+        exit('Shared file not found or no longer available.');
+    }
+    $targetReal = realpath($target);
+    if ($targetReal === false ||
+        ($targetReal !== $rootReal && !str_starts_with($targetReal, path_prefix($rootReal)))) {
+        http_response_code(404);
+        exit('Shared file not found.');
+    }
+    $handle = @fopen($targetReal, 'rb');
+    if ($handle === false) {
+        http_response_code(404);
+        exit('Shared file not available.');
+    }
+    $opened = @fstat($handle);
+    clearstatcache(true, $targetReal);
+    $pathStat = @lstat($targetReal);
+    $regular = is_array($opened) && is_array($pathStat) &&
+        (($opened['mode'] & 0170000) === 0100000) &&
+        (($pathStat['mode'] & 0170000) === 0100000) &&
+        (string)$opened['dev'] === (string)$pathStat['dev'] &&
+        (string)$opened['ino'] === (string)$pathStat['ino'];
+    if (!$regular) {
+        fclose($handle);
+        http_response_code(404);
+        exit('Shared file not available.');
+    }
+    $filename = basename($targetReal);
+    $fallback = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename);
+    if ($fallback === '' || $fallback === '.' || $fallback === '..') {
+        $fallback = 'download';
+    }
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="' . $fallback . '"; filename*=UTF-8\'\'' . rawurlencode($filename));
+    header('Content-Length: ' . (string)max(0, (int)$opened['size']));
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    header('Referrer-Policy: no-referrer');
+    fpassthru($handle);
+    fclose($handle);
+    exit;
 }
 
 function php_function_disabled($name) {
@@ -4641,7 +4988,9 @@ function scan_fast($dir, $rel) {
                 'name' => $name,
                 'rel' => $entryRel,
                 'is_dir' => false,
-                'is_link' => false,
+                // Treat unreadable or externally-targeted entries as links/inaccessible.
+                // This fails closed: the UI will not offer a download action.
+                'is_link' => true,
                 'size' => 0,
                 'size_human' => '-',
                 'mtime' => 0,
@@ -4697,6 +5046,108 @@ if (!isset($_SESSION['lockuntil'])) {
 
 $err = null;
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && array_key_exists('share', $_GET)) {
+    $token = is_string($_GET['share']) ? $_GET['share'] : '';
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+        http_response_code(404);
+        exit('Share link is invalid or expired.');
+    }
+    $fp = @fopen($shareFile, 'c+');
+    if ($fp === false || !@flock($fp, LOCK_EX)) {
+        if (is_resource($fp)) fclose($fp);
+        http_response_code(503);
+        exit('Share service is temporarily unavailable.');
+    }
+    @chmod($shareFile, 0600);
+    $shares = share_store_read_locked($fp);
+    $now = time();
+    foreach ($shares as $key => $entry) {
+        if (!is_array($entry) || (int)($entry['expires'] ?? 0) <= $now || (int)($entry['remaining'] ?? 0) <= 0) {
+            unset($shares[$key]);
+        }
+    }
+    $key = hash('sha256', $token);
+    $entry = $shares[$key] ?? null;
+    if (!is_array($entry) || (int)($entry['expires'] ?? 0) <= $now || (int)($entry['remaining'] ?? 0) <= 0) {
+        share_store_write_locked($fp, $shares);
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        http_response_code(404);
+        exit('Share link is invalid or expired.');
+    }
+    $entry['remaining'] = max(0, (int)$entry['remaining'] - 1);
+    if ($entry['remaining'] <= 0) unset($shares[$key]);
+    else $shares[$key] = $entry;
+    share_store_write_locked($fp, $shares);
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    stream_shared_file((string)($entry['path'] ?? ''), $rootfs, $rootReal);
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && array_key_exists('download', $_GET)) {
+    if (empty($_SESSION['authed'])) {
+        http_response_code(403);
+        exit('Authentication required.');
+    }
+
+    $rel = is_string($_GET['download']) ? $_GET['download'] : '';
+    if ($rel === '' || strlen($rel) > 4096) {
+        http_response_code(400);
+        exit('Invalid download path.');
+    }
+
+    // Do not follow symbolic links. Open the canonical in-root path, then
+    // compare the opened inode with lstat() before sending any bytes.
+    $target = safe_path($rel, $rootfs, false);
+    if ($target === null || !is_file($target) || is_link($target)) {
+        http_response_code(404);
+        exit('File not found.');
+    }
+
+    $targetReal = realpath($target);
+    if ($targetReal === false ||
+        ($targetReal !== $rootReal && !str_starts_with($targetReal, path_prefix($rootReal)))) {
+        http_response_code(404);
+        exit('File not found.');
+    }
+
+    $handle = @fopen($targetReal, 'rb');
+    if ($handle === false) {
+        http_response_code(404);
+        exit('File not available.');
+    }
+
+    $opened = @fstat($handle);
+    clearstatcache(true, $targetReal);
+    $pathStat = @lstat($targetReal);
+    $regular = is_array($opened) && is_array($pathStat) &&
+        (($opened['mode'] & 0170000) === 0100000) &&
+        (($pathStat['mode'] & 0170000) === 0100000) &&
+        (string)$opened['dev'] === (string)$pathStat['dev'] &&
+        (string)$opened['ino'] === (string)$pathStat['ino'];
+
+    if (!$regular) {
+        fclose($handle);
+        http_response_code(404);
+        exit('File not available.');
+    }
+
+    $filename = basename($targetReal);
+    $fallback = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename);
+    if ($fallback === '' || $fallback === '.' || $fallback === '..') {
+        $fallback = 'download';
+    }
+
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="' . $fallback . '"; filename*=UTF-8\'\'' . rawurlencode($filename));
+    header('Content-Length: ' . (string)max(0, (int)$opened['size']));
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    fpassthru($handle);
+    fclose($handle);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
@@ -4706,10 +5157,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (time() < $_SESSION['lockuntil']) {
             http_response_code(429);
             exit('Locked. Wait ' . (int)($_SESSION['lockuntil'] - time()) . 's.');
+        } elseif (($rate = fm_rate_limit('check'))['locked']) {
+            http_response_code(429);
+            header('Retry-After: ' . (int)$rate['retry_after']);
+            exit('Too many sign-in attempts. Wait ' . (int)$rate['retry_after'] . ' seconds.');
         } else {
             $ok = ($authPass !== '') && verify_password((string)($_POST['password'] ?? ''), $authPass);
 
             if ($ok) {
+                fm_rate_limit('success');
                 session_regenerate_id(true);
 
                 $_SESSION = [];
@@ -4720,6 +5176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
+            fm_rate_limit('failure');
             if (++$_SESSION['attempts'] >= 5) {
                 $_SESSION['lockuntil'] = time() + 60;
                 $_SESSION['attempts'] = 0;
@@ -4784,6 +5241,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         header('Location: ' . dir_url($parent));
         exit;
+    } elseif ($action === 'share') {
+        if (empty($_SESSION['authed']) || !check_csrf($_POST['csrf'] ?? null)) {
+            http_response_code(403);
+            exit('Forbidden');
+        }
+        $rel = (string)($_POST['path'] ?? '');
+        $target = safe_path($rel, $rootfs, false);
+        if (!$target || !is_file($target) || is_link($target) || $target === $rootReal) {
+            http_response_code(400);
+            exit('Choose a regular file to share.');
+        }
+        $token = bin2hex(random_bytes(32));
+        $fp = @fopen($shareFile, 'c+');
+        if ($fp === false || !@flock($fp, LOCK_EX)) {
+            if (is_resource($fp)) fclose($fp);
+            http_response_code(503);
+            exit('Share service is temporarily unavailable.');
+        }
+        @chmod($shareFile, 0600);
+        $shares = share_store_read_locked($fp);
+        $now = time();
+        foreach ($shares as $key => $entry) {
+            if (!is_array($entry) || (int)($entry['expires'] ?? 0) <= $now || (int)($entry['remaining'] ?? 0) <= 0) {
+                unset($shares[$key]);
+            }
+        }
+        // Bound registry growth even when users repeatedly create links.
+        if (count($shares) >= 200) {
+            uasort($shares, function ($a, $b) {
+                return (int)($a['expires'] ?? 0) <=> (int)($b['expires'] ?? 0);
+            });
+            while (count($shares) >= 200) {
+                $oldest = array_key_first($shares);
+                if ($oldest === null) break;
+                unset($shares[$oldest]);
+            }
+        }
+        $shares[hash('sha256', $token)] = [
+            'path' => rel_from_root($target, $rootReal),
+            'expires' => $now + 900,
+            'remaining' => 10,
+        ];
+        if (!share_store_write_locked($fp, $shares)) {
+            flock($fp, LOCK_UN);
+            fclose($fp);
+            http_response_code(500);
+            exit('Could not create the share link.');
+        }
+        flock($fp, LOCK_UN);
+        fclose($fp);
+        $_SESSION['share_notice_url'] = ($publicBaseUrl !== '' ? $publicBaseUrl : '') . fm_url(['share' => $token]);
+        $_SESSION['share_notice_name'] = basename($target);
+        header('Location: ' . dir_url(parent_rel($rel)));
+        exit;
     }
 }
 
@@ -4797,7 +5308,7 @@ if (empty($_SESSION['authed'])) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="author" content="<?=h(FM_CREDIT)?>">
-<title>Recovery File Manager</title>
+<title>CodeSpace File Explorer</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111827;color:#e5e7eb;font-family:system-ui}
@@ -4813,11 +5324,12 @@ button:hover{background:#ef4444}
 </head>
 <body>
 <main class="card">
-<h1>Recovery File Manager</h1>
+<h1>CodeSpace File Explorer</h1>
 <form method="post" action="<?=h(fm_url([]))?>">
 <input type="hidden" name="action" value="login">
 <input type="hidden" name="csrf" value="<?=h($loginCsrf)?>">
-<input type="password" name="password" placeholder="Password" autofocus required>
+<input type="password" name="password" placeholder="Recovery password" autofocus required>
+<p class="credit">During quota recovery, use the SSH password if the SSH listener was active; otherwise use the codespace password.</p>
 <button>Unlock</button>
 </form>
 <?php if ($err): ?>
@@ -4895,6 +5407,9 @@ if ($page > $pages) {
 
 $entries = array_slice($entries, ($page - 1) * $perPage, $perPage);
 $csrf = csrf_token();
+$shareNoticeUrl = (string)($_SESSION['share_notice_url'] ?? '');
+$shareNoticeName = (string)($_SESSION['share_notice_name'] ?? '');
+unset($_SESSION['share_notice_url'], $_SESSION['share_notice_name']);
 ?>
 <!doctype html>
 <html lang="en">
@@ -4903,18 +5418,19 @@ $csrf = csrf_token();
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta name="author" content="<?=h(FM_CREDIT)?>">
-<title>Recovery File Manager</title>
+<title>CodeSpace File Explorer</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:16px;background:#111827;color:#e5e7eb;font-family:system-ui}
+.share-notice{margin:12px 0;padding:14px;background:#132d2b;border:1px solid #25675a;border-radius:10px;color:#d1fae5}.share-notice p{font-size:.8rem;color:#a7c9bf}.share-row{display:flex;gap:8px;flex-wrap:wrap}.share-row input{flex:1;min-width:200px;background:#0b1716;border:1px solid #28594e;border-radius:7px;color:#e5e7eb;padding:9px}.share-row button{border:1px solid #287b67;background:#164e42;color:#e5e7eb;border-radius:7px;padding:8px 12px}
 .wrap{max-width:1200px;margin:auto}
 .header{display:flex;justify-content:space-between;gap:12px;background:#1f2937;padding:16px;border-radius:12px 12px 0 0}
 .title{font-weight:700;color:#f87171}
 .meta{font-size:.75rem;color:#9ca3af}
 .credit{font-size:.72rem;color:#9ca3af}
 .footer{margin-top:12px;text-align:center}
-.logout,.del-btn{background:transparent;border:1px solid #ef4444;color:#f87171;border-radius:7px;padding:7px 10px;cursor:pointer}
-.logout:hover,.del-btn:hover{background:#dc2626;color:#fff}
+.logout,.del-btn,.download-btn{background:transparent;border:1px solid #ef4444;color:#f87171;border-radius:7px;padding:7px 10px;cursor:pointer}
+.logout:hover,.del-btn:hover{background:#dc2626;color:#fff}.file-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.download-btn{display:inline-block;border:1px solid #2563eb;color:#bfdbfe;border-radius:7px;padding:7px 10px;text-decoration:none}.download-btn:hover{background:#1d4ed8;color:#fff}
 .notice{margin:12px 0;padding:12px;background:#3f1d1d;border:1px solid #7f1d1d;border-radius:8px;color:#fca5a5}
 .crumbs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;background:#172554}
 .crumbs a{color:#bfdbfe;text-decoration:none}
@@ -4933,7 +5449,7 @@ th{font-size:.7rem;text-transform:uppercase;color:#9ca3af}
 <main class="wrap">
 <header class="header">
 <div>
-<div class="title">Recovery File Manager</div>
+<div class="title">CodeSpace File Explorer</div>
 <div class="meta">Codespace: <?=h($csName)?> · Path: <?=h($displayPath)?></div>
 <div class="credit"><?=h(FM_CREDIT)?></div>
 </div>
@@ -4944,8 +5460,15 @@ th{font-size:.7rem;text-transform:uppercase;color:#9ca3af}
 </header>
 
 <div class="notice">
-Delete-only recovery mode. Directory sizes are calculated recursively (via <code>du</code>) for the folders shown on this page.
+Browse the codespace workspace, download files, create temporary share links, or delete items to recover storage. Share links expire after 15 minutes or 10 downloads. Symbolic links are never followed.
 </div>
+<?php if ($shareNoticeUrl !== ''): ?>
+<div class="share-notice" role="status">
+<strong>Temporary share link created for <?=h($shareNoticeName)?>.</strong>
+<p>Anyone with this link can download the file for 15 minutes, up to 10 times. Share it only with the intended recipient on a trusted network.</p>
+<div class="share-row"><input id="shareUrl" type="text" readonly value="<?=h($shareNoticeUrl)?>"><button type="button" onclick="copyShareUrl()">Copy link</button></div>
+</div>
+<?php endif; ?>
 
 <nav class="crumbs">
 <?php foreach ($crumbs as $i => $crumb): ?>
@@ -5005,12 +5528,23 @@ Delete-only recovery mode. Directory sizes are calculated recursively (via <code
 <?php endif; ?>
 </td>
 <td>
-<form method="post" onsubmit="return confirm('Delete this item?')">
+<div class="file-actions">
+<?php if (!$entry['is_dir'] && !$entry['is_link']): ?>
+<a class="download-btn" href="<?=h(fm_url(['download' => $entry['rel']]))?>">Download</a>
+<form method="post" onsubmit="return confirm('Create a temporary share link for this file?')">
+<input type="hidden" name="action" value="share">
+<input type="hidden" name="csrf" value="<?=h($csrf)?>">
+<input type="hidden" name="path" value="<?=h($entry['rel'])?>">
+<button class="download-btn" type="submit">Share link</button>
+</form>
+<?php endif; ?>
+<form method="post" onsubmit="return confirm('Delete this item permanently?')">
 <input type="hidden" name="action" value="delete">
 <input type="hidden" name="csrf" value="<?=h($csrf)?>">
 <input type="hidden" name="path" value="<?=h($entry['rel'])?>">
 <button class="del-btn">Delete</button>
 </form>
+</div>
 </td>
 </tr>
 <?php endforeach; ?>
@@ -5020,67 +5554,358 @@ Delete-only recovery mode. Directory sizes are calculated recursively (via <code
 
 <footer class="credit.footer"><?=h(FM_CREDIT)?></footer>
 </main>
+<script>
+function copyShareUrl(){const input=document.getElementById('shareUrl');if(!input)return;input.focus();input.select();try{if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(input.value).then(()=>alert('Share link copied.')).catch(()=>alert('Select and copy the link manually.'));}else{document.execCommand('copy');alert('Share link copied.');}}catch(e){alert('Select and copy the link manually.');}}
+</script>
 </body>
 </html>
 FM_PHPEOF
 
     chmod 644 "$FILEMANAGER_SCRIPT" 2>/dev/null || true
 
-    rm -f "$BASE_DIR/.filemanager_v5" 2>/dev/null || true
+    rm -f "$BASE_DIR/.filemanager_v5" "$BASE_DIR/.filemanager_v6" "$BASE_DIR/.filemanager_v7" "$BASE_DIR/.filemanager_v8" 2>/dev/null || true
     touch "$marker" 2>/dev/null || true
 }
 
-is_filemanager_running() {
-    local name="$1"; local pidfile="$META_DIR/$name.fm.pid"
-    [[ -f "$pidfile" ]] || return 1
-    local pid; pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
-    if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then rm -f "$pidfile"; return 1; fi
-    if [[ -r "/proc/$pid/cmdline" ]]; then
-        local cmdline; cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
-        if [[ "$cmdline" == *"php"* && "$cmdline" == *"filemanager.php"* ]]; then return 0; fi
-        rm -f "$pidfile"; return 1
+ensure_filemanager_proxy_script() {
+    local marker="$BASE_DIR/.filemanager_proxy_v2"
+    [[ -f "$FILEMANAGER_PROXY_SCRIPT" && -f "$marker" ]] && return 0
+    cat > "$FILEMANAGER_PROXY_SCRIPT" << 'FMPROXYPYEOF'
+#!/usr/bin/env python3
+"""Small loopback-PHP front end for the TermuxCodeSpace recovery explorer."""
+import argparse
+import http.client
+import ssl
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOP_BY_HOP = {
+    "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+    "te", "trailer", "transfer-encoding", "upgrade", "host",
+    "x-forwarded-proto", "x-forwarded-for",
+}
+MAX_REQUEST_BODY = 1024 * 1024
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+    server_version = "TCS-File-Explorer"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        # Avoid logging query strings, which can contain file names or tokens.
+        sys.stderr.write("%s %s\n" % (self.client_address[0], self.command))
+
+    def do_GET(self):
+        self.forward()
+
+    def do_HEAD(self):
+        self.forward()
+
+    def do_POST(self):
+        self.forward()
+
+    def forward(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            self.send_error(400, "Invalid Content-Length")
+            return
+        if length < 0 or length > MAX_REQUEST_BODY:
+            self.send_error(413, "Request body too large")
+            return
+
+        body = self.rfile.read(length) if length else None
+        headers = {}
+        for key, value in self.headers.items():
+            if key.lower() not in HOP_BY_HOP:
+                headers[key] = value
+        headers["Host"] = "127.0.0.1:%d" % self.server.backend_port
+        headers["X-Forwarded-Proto"] = self.server.scheme
+        headers["X-Forwarded-For"] = self.client_address[0]
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.backend_port, timeout=60)
+        try:
+            conn.request(self.command, self.path, body=body, headers=headers)
+            response = conn.getresponse()
+            self.send_response(response.status, response.reason)
+            for key, value in response.getheaders():
+                if key.lower() not in HOP_BY_HOP:
+                    self.send_header(key, value)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command != "HEAD":
+                while True:
+                    chunk = response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            self.wfile.flush()
+        except (OSError, http.client.HTTPException) as exc:
+            try:
+                self.send_error(502, "File manager backend unavailable")
+            except OSError:
+                pass
+            sys.stderr.write("backend error: %s\n" % type(exc).__name__)
+        finally:
+            conn.close()
+            self.close_connection = True
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--listen", default="0.0.0.0")
+    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--backend-port", type=int, required=True)
+    parser.add_argument("--scheme", choices=("http", "https"), required=True)
+    parser.add_argument("--cert")
+    parser.add_argument("--key")
+    args = parser.parse_args()
+
+    server = ThreadingHTTPServer((args.listen, args.port), Handler)
+    server.daemon_threads = True
+    server.backend_port = args.backend_port
+    server.scheme = args.scheme
+    if args.scheme == "https":
+        if not args.cert or not args.key:
+            parser.error("HTTPS requires --cert and --key")
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.options |= getattr(ssl, "OP_NO_COMPRESSION", 0)
+        context.load_cert_chain(args.cert, args.key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
+FMPROXYPYEOF
+    chmod 700 "$FILEMANAGER_PROXY_SCRIPT" 2>/dev/null || true
+    touch "$marker" 2>/dev/null || true
+}
+
+find_filemanager_backend_port() {
+    local name="$1" port
+    rm -f "$META_DIR/$name.fmbackendport"
+    for (( port=PORT_RANGE_START; port<=PORT_RANGE_END; port++ )); do
+        if is_port_free "$port"; then
+            printf '%s\n' "$port" > "$META_DIR/$name.fmbackendport"
+            chmod 600 "$META_DIR/$name.fmbackendport" 2>/dev/null || true
+            printf '%s\n' "$port"
+            return 0
+        fi
+    done
+    return 1
+}
+
+filemanager_url() {
+    local name="$1" scheme host port
+    scheme=$(cat "$META_DIR/$name.fm.scheme" 2>/dev/null || echo https)
+    [[ "$scheme" == https ]] || scheme=http
+    port=$(cat "$META_DIR/$name.fmport" 2>/dev/null || true)
+    host=$(ssh_bind_ip 2>/dev/null || true)
+    [[ -n "$host" ]] || host=$(device_ip 2>/dev/null || true)
+    [[ -n "$host" ]] || host=127.0.0.1
+    printf '%s://%s:%s/\n' "$scheme" "$host" "$port"
+}
+
+write_quota_gate_state() {
+    local name="$1" exceeded="$2" rootfs="$CODESPACES_DIR/$1" url fingerprint auth=code-server
+    [[ -d "$rootfs" ]] || return 0
+    url=$(filemanager_url "$name")
+    fingerprint=$(cat "$META_DIR/$name.fm.fingerprint" 2>/dev/null || true)
+    if [[ "$exceeded" == 1 ]]; then
+        auth=$(cat "$META_DIR/$name.fm.auth" 2>/dev/null || echo code-server)
+        [[ "$auth" == ssh ]] || auth=code-server
     fi
-    return 0
+    mkdir -p "$rootfs/etc/codespace" 2>/dev/null || return 1
+    local tmp="$rootfs/etc/codespace/quota.status.tmp.$BASHPID"
+    printf 'EXCEEDED=%s\nFILE_MANAGER_URL=%s\nFILE_MANAGER_CERT_SHA256=%s\nFILE_MANAGER_AUTH=%s\n' "$exceeded" "$url" "$fingerprint" "$auth" > "$tmp" || return 1
+    chmod 644 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$rootfs/etc/codespace/quota.status"
+}
+
+is_filemanager_running() {
+    local name="$1" pid cmdline php_ok=0 proxy_ok=0
+    local php_pidfile="$META_DIR/$name.fm.pid" proxy_pidfile="$META_DIR/$name.fmproxy.pid"
+
+    if [[ -f "$php_pidfile" ]]; then
+        pid=$(cat "$php_pidfile" 2>/dev/null | tr -cd '0-9')
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+            cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+            [[ "$cmdline" == *"$BASE_DIR/fm-runtime/$name/index.php"* ]] && php_ok=1
+        fi
+        [[ "$php_ok" -eq 1 ]] || rm -f "$php_pidfile"
+    fi
+
+    if [[ -f "$proxy_pidfile" ]]; then
+        pid=$(cat "$proxy_pidfile" 2>/dev/null | tr -cd '0-9')
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+            cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+            [[ "$cmdline" == *"$FILEMANAGER_PROXY_SCRIPT"* ]] && proxy_ok=1
+        fi
+        [[ "$proxy_ok" -eq 1 ]] || rm -f "$proxy_pidfile"
+    fi
+
+    [[ "$php_ok" -eq 1 && "$proxy_ok" -eq 1 ]]
 }
 
 start_filemanager() {
-    local name="$1"; local rootfs="$CODESPACES_DIR/$name"; local port pass
-    [[ -d "$rootfs" ]] || return 1
-    is_filemanager_running "$name" && return 0
-    command -v php >/dev/null 2>&1 || return 1
-    port=$(cat "$META_DIR/$name.port" 2>/dev/null); pass="$META_DIR/$name.pass"
-    [[ -n "$port" ]] || return 1
-    ensure_filemanager_script
-    if command -v setsid >/dev/null 2>&1; then
-        setsid env FM_ROOTFS="$rootfs" FM_PASS_FILE="$pass" FM_NAME="$name" php -S 0.0.0.0:"$port" "$FILEMANAGER_SCRIPT" > "$META_DIR/$name.fm.log" 2>&1 &
-    else
-        nohup env FM_ROOTFS="$rootfs" FM_PASS_FILE="$pass" FM_NAME="$name" php -S 0.0.0.0:"$port" "$FILEMANAGER_SCRIPT" > "$META_DIR/$name.fm.log" 2>&1 & disown
+    local name="$1" rootfs="$CODESPACES_DIR/$1" workspace="$CODESPACES_DIR/$1/root" port pass scheme backend bind_ip runtime cert key fingerprint running_scheme running_auth
+    # Refuse symlinked roots. Otherwise a changed /root symlink could redirect
+    # the host-side PHP process outside the codespace before open_basedir helps.
+    [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$rootfs" && ! -L "$rootfs" && -d "$workspace" && ! -L "$workspace" ]] || return 1
+    # File Explorer runs beside code-server, including during normal use, so it
+    # must never reuse the codespace's editor port.
+    port=$(reserve_filemanager_public_port "$name") || return 1
+    pass="$META_DIR/$name.pass"
+    local fm_auth=code-server
+    if [[ -f "$META_DIR/$name.quota.exceeded" && "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == on && -s "$META_DIR/$name.sshpass" ]] && is_ssh_running "$name"; then
+        pass="$META_DIR/$name.sshpass"
+        fm_auth=ssh
     fi
+    [[ "$port" =~ ^[0-9]{1,5}$ && -s "$pass" ]] || return 1
+    printf '%s\n' "$fm_auth" > "$META_DIR/$name.fm.auth"
+    chmod 600 "$META_DIR/$name.fm.auth" 2>/dev/null || true
+
+    scheme=$(cat "$META_DIR/$name.fm.scheme" 2>/dev/null || echo https)
+    [[ "$scheme" == https ]] || scheme=http
+    printf '%s\n' "$scheme" > "$META_DIR/$name.fm.scheme"
+    chmod 600 "$META_DIR/$name.fm.scheme" 2>/dev/null || true
+
+    runtime="$BASE_DIR/fm-runtime/$name"
+    command -v php >/dev/null 2>&1 || { echo "PHP is required for the file explorer (pkg install php)." >&2; return 1; }
+    command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required for the file explorer front end." >&2; return 1; }
+    ensure_filemanager_script
+    ensure_filemanager_proxy_script
+    local proxy_hash running_proxy_hash
+    proxy_hash=$(sha256sum "$FILEMANAGER_PROXY_SCRIPT" 2>/dev/null | awk '{print $1}')
+    [[ "$proxy_hash" =~ ^[a-f0-9]{64}$ ]] || { echo "Could not verify the file explorer proxy script." >&2; return 1; }
+
+    if is_filemanager_running "$name"; then
+        running_scheme=$(cat "$META_DIR/$name.fm.running.scheme" 2>/dev/null || true)
+        running_auth=$(cat "$META_DIR/$name.fm.running.auth" 2>/dev/null || true)
+        running_proxy_hash=$(cat "$META_DIR/$name.fm.running.proxy.sha256" 2>/dev/null || true)
+        if [[ -s "$runtime/password" && "$running_scheme" == "$scheme" && "$running_auth" == "$fm_auth" && "$running_proxy_hash" == "$proxy_hash" ]] && \
+           cmp -s "$pass" "$runtime/password" && cmp -s "$FILEMANAGER_SCRIPT" "$runtime/index.php"; then
+            return 0
+        fi
+    fi
+    stop_filemanager "$name" >/dev/null 2>&1 || true
+
+    mkdir -p "$runtime/sessions" || return 1
+    chmod 700 "$BASE_DIR/fm-runtime" "$BASE_DIR/fm-runtime/$name" "$runtime/sessions" 2>/dev/null || true
+    cp -f "$FILEMANAGER_SCRIPT" "$runtime/index.php" || return 1
+    cp -f "$pass" "$runtime/password" || return 1
+    chmod 600 "$runtime/index.php" "$runtime/password" 2>/dev/null || true
+
+    backend=$(find_filemanager_backend_port "$name") || { echo "No free loopback backend port for the file explorer." >&2; return 1; }
+
+    if [[ "$scheme" == https ]]; then
+        command -v openssl >/dev/null 2>&1 || { echo "OpenSSL is required for HTTPS (pkg install openssl)." >&2; return 1; }
+        bind_ip=$(ssh_bind_ip 2>/dev/null || true)
+        [[ -n "$bind_ip" ]] || bind_ip=$(device_ip 2>/dev/null || true)
+        [[ -n "$bind_ip" ]] || bind_ip=127.0.0.1
+        cert="$META_DIR/$name.fm.crt"
+        key="$META_DIR/$name.fm.key"
+        local regenerate=0
+        [[ -s "$cert" && -s "$key" ]] || regenerate=1
+        if [[ "$regenerate" -eq 0 ]] && ! openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null | grep -Fq "IP Address:$bind_ip"; then
+            regenerate=1
+        fi
+        if [[ "$regenerate" -eq 1 ]]; then
+            rm -f "$cert" "$key"
+            openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
+                -keyout "$key" -out "$cert" -subj "/CN=$bind_ip" \
+                -addext "subjectAltName=IP:$bind_ip,IP:127.0.0.1,DNS:localhost" \
+                >> "$META_DIR/$name.fm.log" 2>&1 || return 1
+            chmod 600 "$key"; chmod 644 "$cert"
+        fi
+        fingerprint=$(openssl x509 -in "$cert" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)
+        printf '%s\n' "$fingerprint" > "$META_DIR/$name.fm.fingerprint"
+    else
+        cert=""; key=""
+        rm -f "$META_DIR/$name.fm.fingerprint"
+    fi
+
+    : > "$META_DIR/$name.fm.log"
+    chmod 600 "$META_DIR/$name.fm.log" 2>/dev/null || true
+    local php_disable='exec,shell_exec,system,passthru,popen,proc_open,pcntl_exec' public_url
+    public_url=$(filemanager_url "$name" | tr -d '\n')
+    # The recovery browser is intentionally confined to the codespace user's
+    # home/workspace, not the entire Ubuntu root filesystem.
+    nohup env FM_ROOTFS="$workspace" FM_PASS_FILE="$runtime/password" FM_SHARE_FILE="$runtime/shares.json" FM_PUBLIC_URL="$public_url" FM_NAME="$name" \
+        php -d "open_basedir=$workspace:$runtime" \
+            -d "session.save_path=$runtime/sessions" \
+            -d "disable_functions=$php_disable" \
+            -S "127.0.0.1:$backend" "$runtime/index.php" \
+            >> "$META_DIR/$name.fm.log" 2>&1 </dev/null &
     echo $! > "$META_DIR/$name.fm.pid"
+    chmod 600 "$META_DIR/$name.fm.pid" 2>/dev/null || true
     sleep 1
-    is_filemanager_running "$name" || return 1
+
+    if [[ "$scheme" == https ]]; then
+        nohup python3 "$FILEMANAGER_PROXY_SCRIPT" --listen 0.0.0.0 --port "$port" \
+            --backend-port "$backend" --scheme https --cert "$cert" --key "$key" \
+            >> "$META_DIR/$name.fmproxy.log" 2>&1 </dev/null &
+    else
+        nohup python3 "$FILEMANAGER_PROXY_SCRIPT" --listen 0.0.0.0 --port "$port" \
+            --backend-port "$backend" --scheme http \
+            >> "$META_DIR/$name.fmproxy.log" 2>&1 </dev/null &
+    fi
+    echo $! > "$META_DIR/$name.fmproxy.pid"
+    chmod 600 "$META_DIR/$name.fmproxy.pid" "$META_DIR/$name.fmproxy.log" 2>/dev/null || true
+    sleep 1
+
+    if ! is_filemanager_running "$name"; then
+        echo "File explorer failed to start. Recent log:" >&2
+        tail -30 "$META_DIR/$name.fm.log" "$META_DIR/$name.fmproxy.log" 2>/dev/null >&2 || true
+        stop_filemanager "$name" >/dev/null 2>&1 || true
+        return 1
+    fi
+
+    filemanager_url "$name" > "$META_DIR/$name.fm.url"
+    printf '%s\n' "$scheme" > "$META_DIR/$name.fm.running.scheme"
+    printf '%s\n' "$fm_auth" > "$META_DIR/$name.fm.running.auth"
+    printf '%s\n' "$proxy_hash" > "$META_DIR/$name.fm.running.proxy.sha256"
+    chmod 600 "$META_DIR/$name.fm.url" "$META_DIR/$name.fm.running.scheme" "$META_DIR/$name.fm.running.auth" "$META_DIR/$name.fm.running.proxy.sha256" 2>/dev/null || true
+    [[ -f "$META_DIR/$name.quota.exceeded" ]] && write_quota_gate_state "$name" 1 || true
     return 0
 }
 
 stop_filemanager() {
-    local name="$1"; local pidfile="$META_DIR/$name.fm.pid"
-    if is_filemanager_running "$name"; then
-        local pid; pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
-        kill_tree "$pid" TERM; sleep 1; kill_tree "$pid" KILL
-        echo -e "${YELLOW}Recovery file manager for '$name' stopped.${RESET}"
-    fi
-    rm -f "$pidfile"
+    local name="$1" pidfile pid cmdline
+    for pidfile in "$META_DIR/$name.fmproxy.pid" "$META_DIR/$name.fm.pid"; do
+        [[ -f "$pidfile" ]] || continue
+        pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
+        if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+            cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+            if [[ "$pidfile" == *fmproxy.pid && "$cmdline" == *"$FILEMANAGER_PROXY_SCRIPT"* ]] ||
+               [[ "$pidfile" == *fm.pid && "$cmdline" == *"$BASE_DIR/fm-runtime/$name/index.php"* ]]; then
+                kill_tree "$pid" TERM; sleep 1; kill_tree "$pid" KILL
+            fi
+        fi
+        rm -f "$pidfile"
+    done
+    rm -f "$META_DIR/$name.fmbackendport" "$META_DIR/$name.fm.running.scheme" "$META_DIR/$name.fm.running.auth" "$META_DIR/$name.fm.running.proxy.sha256"
 }
 
 admin_set_proxy_state() {
-    local name="$1" desired="$2" rootfs="$CODESPACES_DIR/$1" was_running=0
+    local name="$1" desired="$2" rootfs="$CODESPACES_DIR/$1" was_running=0 ssh_live=0
     [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$rootfs" ]] || { echo "Unknown codespace" >&2; return 1; }
     [[ "$desired" == "on" || "$desired" == "off" ]] || { echo "Proxy state must be on or off" >&2; return 1; }
     ensure_network_files "$name"
     local current=off; is_proxy_enabled "$name" && current=on
-    [[ "$current" == "$desired" ]] && return 0
+    [[ "$current" == "$desired" ]] || printf '%s\n' "$desired" > "$META_DIR/$name.proxyenabled"
     is_running "$name" && was_running=1
-    echo "$desired" > "$META_DIR/$name.proxyenabled"
+    is_ssh_running "$name" && ssh_live=1
+
     if [[ "$was_running" -eq 1 ]]; then
         stop_codespace "$name" --no-fm
         if ! start_codespace "$name" --quiet; then
@@ -5088,12 +5913,17 @@ admin_set_proxy_state() {
             return 1
         fi
     else
-        stop_network_proxy "$name"
+        # SSH-only instances do not pass through start_codespace(). Reconcile
+        # the proxy and both APT/profile settings without stopping their daemon.
+        if ! reconcile_codespace_proxy "$name"; then
+            echo "Proxy preference saved, but its listener/configuration could not be reconciled." >&2
+            return 1
+        fi
+        if [[ "$ssh_live" -eq 1 && "$desired" == "on" ]]; then
+            echo "Proxy is live. New SSH login shells will inherit its environment."
+        fi
     fi
-    if [[ "$desired" == "off" ]]; then
-        write_apt_proxy_conf "$rootfs" "" "off"
-        write_shell_proxy_conf "$rootfs" "" "off"
-    fi
+    return 0
 }
 
 toggle_proxy_enabled() {
@@ -5231,9 +6061,7 @@ admin_set_quota() {
             disable_hard_quota "$name" || return 1
         fi
         set_quota_mb "$name" "$quota"
-        rm -f "$META_DIR/$name.quota.exceeded"
-        if [[ "$quota" -eq 0 ]]; then stop_quota_watchdog "$name"
-        elif is_running "$name"; then start_quota_watchdog "$name"; fi
+        quota_gate_reconcile "$name"
         return 0
     fi
     [[ "$quota" -ge 64 ]] || { echo "Hard quota requires at least 64 MB" >&2; return 1; }
@@ -5241,10 +6069,11 @@ admin_set_quota() {
     if [[ "$current_mode" == "hard" ]]; then
         [[ "$quota" -eq "$current_quota" ]] && return 0
         [[ "$quota" -gt "$current_quota" ]] || { echo "Hard quota can only be increased here; use the CLI quota menu to disable and recreate it at a lower size" >&2; return 1; }
-        resize_hard_quota "$name" "$quota"
+        resize_hard_quota "$name" "$quota" || return 1
     else
-        enable_hard_quota "$name" "$quota"
+        enable_hard_quota "$name" "$quota" || return 1
     fi
+    quota_gate_reconcile "$name"
 }
 
 toggle_restricted_mode() {
@@ -5284,28 +6113,43 @@ force_https_apt_sources() {
 write_apt_proxy_conf() {
     local rootfs="$1" proxy_port="$2" enabled="$3"
     local conf_dir="$rootfs/etc/apt/apt.conf.d"; mkdir -p "$conf_dir" 2>/dev/null
-    if [[ "$enabled" == "on" && -n "$proxy_port" ]]; then
+    if [[ "$enabled" == "on" && "$proxy_port" =~ ^[0-9]{1,5}$ ]] && (( proxy_port >= 1 && proxy_port <= 65535 )); then
         cat > "$conf_dir/95codespace-proxy" <<CONF
-Acquire::http::Proxy "http://127.0.0.1:${proxy_port}";
-Acquire::https::Proxy "http://127.0.0.1:${proxy_port}";
+// Managed by TermuxCodeSpace. HTTPS uses an HTTP CONNECT tunnel.
+Acquire::http::Proxy "http://127.0.0.1:${proxy_port}/";
+Acquire::https::Proxy "http://127.0.0.1:${proxy_port}/";
+Acquire::Retries "5";
+Acquire::http::Timeout "45";
+Acquire::https::Timeout "45";
+Acquire::http::Pipeline-Depth "0";
+Acquire::ForceIPv4 "true";
 CONF
-    else rm -f "$conf_dir/95codespace-proxy" 2>/dev/null; fi
+        chmod 644 "$conf_dir/95codespace-proxy" 2>/dev/null || true
+    else
+        rm -f "$conf_dir/95codespace-proxy" 2>/dev/null
+    fi
 }
 
 write_shell_proxy_conf() {
     local rootfs="$1" proxy_port="$2" enabled="$3"
     local pdir="$rootfs/etc/profile.d"; mkdir -p "$pdir" 2>/dev/null
     local pfile="$pdir/00-codespace-proxy.sh"
-    if [[ "$enabled" == "on" && -n "$proxy_port" ]]; then
+    if [[ "$enabled" == "on" && "$proxy_port" =~ ^[0-9]{1,5}$ ]] && (( proxy_port >= 1 && proxy_port <= 65535 )); then
         cat > "$pfile" <<CONF
+# Managed by TermuxCodeSpace. Shared by interactive and SSH login shells.
 export http_proxy="http://127.0.0.1:${proxy_port}"
 export https_proxy="http://127.0.0.1:${proxy_port}"
 export HTTP_PROXY="http://127.0.0.1:${proxy_port}"
 export HTTPS_PROXY="http://127.0.0.1:${proxy_port}"
+export all_proxy="http://127.0.0.1:${proxy_port}"
+export ALL_PROXY="http://127.0.0.1:${proxy_port}"
 export no_proxy="localhost,127.0.0.1,::1"
 export NO_PROXY="localhost,127.0.0.1,::1"
 CONF
-    else rm -f "$pfile" 2>/dev/null; fi
+        chmod 644 "$pfile" 2>/dev/null || true
+    else
+        rm -f "$pfile" 2>/dev/null
+    fi
 }
 
 repair_usrmerge_symlinks() {
@@ -5532,18 +6376,51 @@ CFG
 
 run_codespace_proot() {
     local rootfs="$1"; shift
+    local space_name="" proxy_port=""; local -a proxy_env=()
     unset LD_PRELOAD
     mkdir -p "$PREFIX/tmp" "$rootfs/tmp"
-    # Do not leak Termux's host PATH into Ubuntu. PRoot commands and package
-    # maintainer scripts must resolve utilities from the guest rootfs first.
-    PROOT_L2S_DIR="$rootfs/.l2s" \
+
+    # Managed codespaces use one authoritative proxy state. This is important
+    # for SSH-only startup: it does not pass through the interactive CLI path.
+    # Reconcile the listener + APT config + login-shell config before entering
+    # the guest, then pass only the proxy variables explicitly needed here.
+    if [[ "$rootfs" == "$CODESPACES_DIR/"* ]]; then
+        space_name="${rootfs##*/}"
+        if [[ "$space_name" =~ ^[A-Za-z0-9_-]{1,48}$ ]]; then
+            if ! reconcile_codespace_proxy "$space_name"; then
+                return 1
+            fi
+            if is_proxy_enabled "$space_name"; then
+                proxy_port=$(cat "$META_DIR/$space_name.proxyport" 2>/dev/null || true)
+                [[ "$proxy_port" =~ ^[0-9]{1,5}$ ]] && (( proxy_port > 0 && proxy_port <= 65535 )) || {
+                    echo "Codespace proxy port is invalid for '$space_name'." >&2
+                    return 1
+                }
+                proxy_env=(
+                    "http_proxy=http://127.0.0.1:${proxy_port}"
+                    "https_proxy=http://127.0.0.1:${proxy_port}"
+                    "HTTP_PROXY=http://127.0.0.1:${proxy_port}"
+                    "HTTPS_PROXY=http://127.0.0.1:${proxy_port}"
+                    "all_proxy=http://127.0.0.1:${proxy_port}"
+                    "ALL_PROXY=http://127.0.0.1:${proxy_port}"
+                    "no_proxy=localhost,127.0.0.1,::1"
+                    "NO_PROXY=localhost,127.0.0.1,::1"
+                )
+            fi
+        fi
+    fi
+
+    # Do not leak Termux's host PATH, PREFIX/TMPDIR, Android service
+    # variables, or inherited host credentials into Ubuntu.
+    env -i HOME=/root USER=root SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
+        PROOT_L2S_DIR="$rootfs/.l2s" \
         PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        "${proxy_env[@]}" \
         "$PROOT_BIN" \
         --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
         --kernel-release="6.17.0-PRoot-Distro" --rootfs="$rootfs" --cwd=/root \
         --bind=/dev --bind=/proc --bind=/sys --bind=/dev/urandom:/dev/random \
-        --bind=/proc/self/fd:/dev/fd --bind="$rootfs/tmp:/dev/shm" \
-        --bind="$PREFIX" --bind="$PREFIX/tmp:/tmp" "$@"
+        --bind=/proc/self/fd:/dev/fd --bind="$rootfs/tmp:/dev/shm" "$@"
 }
 
 is_ssh_running() {
@@ -5591,22 +6468,81 @@ ssh_bind_ip() {
 }
 
 start_codespace_ssh() {
-    local name="$1" rootfs="$CODESPACES_DIR/$1" port pass bind_ip launcher log="$META_DIR/$1.ssh.log" existing_wildcard=0
+    local name="$1" rootfs="$CODESPACES_DIR/$1" port pass bind_ip launcher log="$META_DIR/$1.ssh.log" existing_wildcard=0 existing_guard=0 newly_locked=0
     [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == "on" ]] || return 0
     # Create the log before any preflight work so even package, filesystem,
     # host-key, account, and sshd-config failures have a useful diagnostic.
     : > "$log" || { echo "Cannot create SSH log: $log" >&2; return 1; }
     chmod 600 "$log" 2>/dev/null || true
     [[ -d "$rootfs" ]] || { echo "Unknown codespace '$name'" >&2; return 1; }
+    mkdir -p "$rootfs/etc/codespace" "$rootfs/usr/local/sbin" || return 1
+    # SSH-only startup bypasses the interactive CLI startup path. Reconcile
+    # the proxy listener and its guest APT/login-shell settings before any
+    # early return for an already-running sshd, and before apt installs sshd.
+    if ! reconcile_codespace_proxy "$name"; then
+        echo "SSH was not started because the configured proxy is unavailable." >&2
+        return 1
+    fi
+    if [[ "$(get_quota_mb "$name")" -gt 0 ]] && quota_usage_exceeded "$name" && [[ ! -f "$META_DIR/$name.quota.exceeded" ]]; then
+        printf 'ssh-only\n' > "$META_DIR/$name.quota.resume"
+        chmod 600 "$META_DIR/$name.quota.resume" 2>/dev/null || true
+        touch "$META_DIR/$name.quota.exceeded"
+        newly_locked=1
+        rm -f "$META_DIR/$name.fm.auth"
+        write_quota_gate_state "$name" 1 || true
+    fi
+    cat > "$rootfs/usr/local/sbin/codespace-ssh-guard" <<'SSHGATEEOF'
+#!/bin/bash
+set -eu
+status_file=/etc/codespace/quota.status
+if [[ -r "$status_file" ]] && grep -q '^EXCEEDED=1$' "$status_file"; then
+    recovery_url=$(sed -n 's/^FILE_MANAGER_URL=//p' "$status_file" | head -n 1)
+    certificate_fp=$(sed -n 's/^FILE_MANAGER_CERT_SHA256=//p' "$status_file" | head -n 1)
+    recovery_auth=$(sed -n 's/^FILE_MANAGER_AUTH=//p' "$status_file" | head -n 1)
+    printf '\nCodeSpace storage quota reached. SSH shell and SFTP access are temporarily locked.\n' >&2
+    if [[ -n "$recovery_url" ]]; then
+        printf 'Open the CodeSpace File Explorer: %s\n' "$recovery_url" >&2
+        if [[ "$recovery_auth" == ssh ]]; then
+            printf 'Sign in with the SSH password you just used.\n' >&2
+        else
+            printf 'Sign in with the codespace (code-server) password.\n' >&2
+        fi
+        if [[ -n "$certificate_fp" ]]; then
+            printf 'HTTPS certificate SHA-256 fingerprint: %s\n' "$certificate_fp" >&2
+            printf 'Verify this fingerprint before accepting the browser certificate warning.\n' >&2
+        fi
+    fi
+    printf 'Delete or download files, free storage below the quota, then reconnect.\n' >&2
+    exit 1
+fi
+case "${SSH_ORIGINAL_COMMAND:-}" in
+    internal-sftp|sftp-server)
+        if [[ -x /usr/lib/openssh/sftp-server ]]; then
+            exec /usr/lib/openssh/sftp-server
+        fi
+        printf 'SFTP subsystem is unavailable in this image.\n' >&2
+        exit 1
+        ;;
+    "") exec /bin/bash -l ;;
+    *) exec /bin/bash -lc "$SSH_ORIGINAL_COMMAND" ;;
+esac
+SSHGATEEOF
+    chmod 755 "$rootfs/usr/local/sbin/codespace-ssh-guard" 2>/dev/null || true
+    if [[ -f "$META_DIR/$name.quota.exceeded" ]]; then write_quota_gate_state "$name" 1 || true
+    else write_quota_gate_state "$name" 0 || true; fi
     if [[ -f "$rootfs/etc/ssh/sshd_config.codespace" ]]; then
         while IFS= read -r config_line; do
-            [[ "$config_line" == "ListenAddress 0.0.0.0" ]] && { existing_wildcard=1; break; }
+            [[ "$config_line" == "ListenAddress 0.0.0.0" ]] && existing_wildcard=1
+            [[ "$config_line" == "ForceCommand /usr/local/sbin/codespace-ssh-guard" ]] && existing_guard=1
         done < "$rootfs/etc/ssh/sshd_config.codespace"
     fi
     if is_ssh_running "$name"; then
-        if [[ "$existing_wildcard" -eq 1 ]]; then return 0; fi
-        # Upgrade an already-running listener from the old single-interface
-        # bind to wildcard binding without releasing a mounted quota image.
+        if [[ "$existing_wildcard" -eq 1 && "$existing_guard" -eq 1 && "$newly_locked" -eq 0 ]]; then
+            write_quota_gate_state "$name" "$( [[ -f "$META_DIR/$name.quota.exceeded" ]] && echo 1 || echo 0 )" || true
+            [[ "$(get_quota_mb "$name")" -gt 0 ]] && start_quota_watchdog "$name"
+            return 0
+        fi
+        # Upgrade old listeners so quota gating applies to already-configured codespaces.
         stop_codespace_ssh "$name" --keep-mount
     fi
     if is_hard_quota "$name" && ! is_quota_image_mounted "$name"; then
@@ -5752,11 +6688,14 @@ AuthenticationMethods password
 AllowTcpForwarding no
 AllowAgentForwarding no
 AllowStreamLocalForwarding no
+DisableForwarding yes
+PermitOpen none
 X11Forwarding no
 PermitTunnel no
 GatewayPorts no
 PermitUserEnvironment no
 PermitUserRC no
+ForceCommand /usr/local/sbin/codespace-ssh-guard
 PrintMotd no
 MaxAuthTries 3
 LoginGraceTime 30
@@ -5779,9 +6718,9 @@ SSHEOF
 set -uo pipefail
 unset LD_PRELOAD
 mkdir -p "$PREFIX/tmp"
-export HOME=/root USER=root SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 PROOT_L2S_DIR="$rootfs/.l2s"
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-exec "$PROOT_BIN" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
+exec env -i HOME=/root USER=root SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
+  PROOT_L2S_DIR="$rootfs/.l2s" PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  "$PROOT_BIN" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 \
   --kernel-release="6.17.0-PRoot-Distro" --rootfs="$rootfs" --cwd=/root \
   --bind=/dev --bind=/proc --bind=/sys --bind=/dev/urandom:/dev/random \
   --bind=/proc/self/fd:/dev/fd --bind="$rootfs/tmp:/dev/shm" \
@@ -5804,6 +6743,13 @@ SSHLAUNCHER
         stop_codespace_ssh "$name"
         return 1
     fi
+    # Start the recovery explorer after the gate is live so it can use the SSH credential.
+    if [[ -f "$META_DIR/$name.quota.exceeded" ]]; then
+        start_filemanager "$name" || echo "File Explorer could not start; check $META_DIR/$name.fm.log" >> "$log"
+        write_quota_gate_state "$name" 1 || true
+    fi
+    # Monitor SSH-only codespaces too; quota enforcement must not depend on code-server running.
+    [[ "$(get_quota_mb "$name")" -gt 0 ]] && start_quota_watchdog "$name"
     return 0
 }
 
@@ -5856,7 +6802,11 @@ disable_ssh_access() {
     rm -f "$rootfs/etc/ssh/sshd_config.codespace"
     if ! is_running "$name"; then
         stop_network_proxy "$name"
-        stop_quota_watchdog "$name"
+        if [[ -f "$META_DIR/$name.quota.exceeded" ]]; then
+            start_quota_watchdog "$name"
+        else
+            stop_quota_watchdog "$name"
+        fi
     fi
     if is_hard_quota "$name" && ! is_running "$name"; then
         unmount_hard_quota "$name" 2>/dev/null || true
@@ -5864,6 +6814,12 @@ disable_ssh_access() {
     rm -f "$META_DIR/$name.sshenabled" "$META_DIR/$name.sshonly" "$META_DIR/$name.sshport" "$META_DIR/$name.sshport.tmp."* \
         "$META_DIR/$name.sshpass" "$META_DIR/$name.sshbindip" "$META_DIR/$name.sshhostkey" \
         "$META_DIR/$name.ssh.pid" "$META_DIR/$name.ssh.launcher.sh"
+    if [[ -f "$META_DIR/$name.quota.exceeded" ]]; then
+        stop_filemanager "$name" 2>/dev/null || true
+        start_filemanager "$name" || true
+        write_quota_gate_state "$name" 1 || true
+        start_quota_watchdog "$name"
+    fi
     if [[ "$lock_ok" -ne 1 ]]; then
         echo "SSH is stopped and its port reservation is released, but the root password could not be locked. Check the codespace filesystem." >&2
         return 1
@@ -5930,19 +6886,30 @@ manage_ssh_access_cli() {
 }
 
 start_codespace() {
-    local name="$1" quiet="${2:-}"; local rootfs="$CODESPACES_DIR/$name"
+    local name="$1" quiet="${2:-}"; local rootfs="$CODESPACES_DIR/$name" quota_lock_preexisting=0 ssh_was_running=0
     local port pass; port=$(cat "$META_DIR/$name.port" 2>/dev/null); pass=$(cat "$META_DIR/$name.pass" 2>/dev/null)
     [[ -z "$port" ]] && { [[ "$quiet" != "--quiet" ]] && press_any_key; return 1; }
     ensure_quota_files "$name"
     if is_hard_quota "$name"; then mount_hard_quota "$name" || { [[ "$quiet" != "--quiet" ]] && press_any_key; return 1; }; fi
     local quota_mb used_mb; quota_mb=$(get_quota_mb "$name")
-    if [[ "$quota_mb" -gt 0 ]]; then
-        used_mb=$(get_codespace_size_mb "$name")
-        if [[ -n "$used_mb" && "$used_mb" -gt "$quota_mb" ]]; then
-            is_filemanager_running "$name" || start_filemanager "$name"
-            [[ "$quiet" != "--quiet" ]] && show_codespace_info "$name"
-            return 1
+    if [[ "$quota_mb" -gt 0 ]] && quota_usage_exceeded "$name"; then
+        [[ -f "$META_DIR/$name.quota.exceeded" ]] && quota_lock_preexisting=1
+        is_ssh_running "$name" && ssh_was_running=1
+        printf 'web\n' > "$META_DIR/$name.quota.resume"
+        chmod 600 "$META_DIR/$name.quota.resume" 2>/dev/null || true
+        touch "$META_DIR/$name.quota.exceeded"
+        write_quota_gate_state "$name" 1 || true
+        if [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == on ]]; then
+            if [[ "$quota_lock_preexisting" -eq 0 && "$ssh_was_running" -eq 1 ]]; then
+                stop_codespace_ssh "$name" --keep-mount
+            fi
+            start_codespace_ssh "$name" || true
         fi
+        start_filemanager "$name" || true
+        write_quota_gate_state "$name" 1 || true
+        start_quota_watchdog "$name"
+        [[ "$quiet" != "--quiet" ]] && show_codespace_info "$name"
+        return 1
     fi
     stop_filemanager "$name" 2>/dev/null || true
     if is_running "$name"; then echo -e "${YELLOW}Already running.${RESET}"
@@ -5969,10 +6936,12 @@ start_codespace() {
         cat > "$launcher" <<LAUNCHER_EOF
 #!/data/data/com.termux/files/usr/bin/bash
 set -uo pipefail; unset LD_PRELOAD; mkdir -p "$PREFIX/tmp"
-export HOME=/root USER=root SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 PROOT_L2S_DIR="$rootfs/.l2s"
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ${proxy_env}
-exec "$PROOT_BIN" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 --kernel-release="6.17.0-PRoot-Distro" --rootfs="$rootfs" --cwd=/root --bind=/dev --bind=/proc --bind=/sys --bind=/dev/urandom:/dev/random --bind=/proc/self/fd:/dev/fd --bind="$rootfs/tmp:/dev/shm" --bind="$PREFIX" --bind="$PREFIX/tmp:/tmp" /bin/sh -c "exec /usr/local/bin/code-server --bind-addr 0.0.0.0:$port --disable-telemetry"
+exec env -i HOME=/root USER=root SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
+  PROOT_L2S_DIR="$rootfs/.l2s" PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  http_proxy="\${http_proxy:-}" https_proxy="\${https_proxy:-}" HTTP_PROXY="\${HTTP_PROXY:-}" HTTPS_PROXY="\${HTTPS_PROXY:-}" \
+  no_proxy="\${no_proxy:-localhost,127.0.0.1,::1}" NO_PROXY="\${NO_PROXY:-localhost,127.0.0.1,::1}" \
+  "$PROOT_BIN" --kill-on-exit --link2symlink --sysvipc -L --change-id=0:0 --kernel-release="6.17.0-PRoot-Distro" --rootfs="$rootfs" --cwd=/root --bind=/dev --bind=/proc --bind=/sys --bind=/dev/urandom:/dev/random --bind=/proc/self/fd:/dev/fd --bind="$rootfs/tmp:/dev/shm" /bin/sh -c "exec /usr/local/bin/code-server --bind-addr 0.0.0.0:$port --disable-telemetry"
 LAUNCHER_EOF
         chmod +x "$launcher"
         nohup bash "$launcher" > "$META_DIR/$name.log" 2>&1 &
@@ -5984,7 +6953,8 @@ LAUNCHER_EOF
             rm -f "$META_DIR/$name.pid"
             press_any_key; return 1
         fi
-        rm -f "$META_DIR/$name.quota.exceeded"
+        rm -f "$META_DIR/$name.quota.exceeded" "$META_DIR/$name.quota.resume"
+        write_quota_gate_state "$name" 0 || true
         start_quota_watchdog "$name"
     fi
     rm -f "$META_DIR/$name.sshonly"
@@ -6007,6 +6977,10 @@ LAUNCHER_EOF
 stop_codespace() {
     local name="$1" skip_fm="${2:-}" keep_ssh="${3:-}"
     local pidfile="$META_DIR/$name.pid"
+    if [[ -f "$META_DIR/$name.quota.exceeded" && "$keep_ssh" != "--keep-ssh" ]]; then
+        printf 'no\n' > "$META_DIR/$name.quota.resume"
+        chmod 600 "$META_DIR/$name.quota.resume" 2>/dev/null || true
+    fi
     [[ "$keep_ssh" == "--keep-ssh" ]] || stop_codespace_ssh "$name"
     if is_running "$name"; then
         local pid; pid=$(cat "$pidfile" 2>/dev/null | tr -cd '0-9')
@@ -6016,10 +6990,18 @@ stop_codespace() {
     rm -f "$pidfile"
     if [[ "$keep_ssh" != "--keep-ssh" ]]; then
         stop_network_proxy "$name"
-        [[ "$skip_fm" != "--no-fm" && -f "$META_DIR/$name.quota.exceeded" ]] && start_filemanager "$name"
-        stop_quota_watchdog "$name"
+        if [[ "$skip_fm" != "--no-fm" && -f "$META_DIR/$name.quota.exceeded" ]]; then
+            start_filemanager "$name"
+        fi
+        if [[ -f "$META_DIR/$name.quota.exceeded" ]]; then
+            start_quota_watchdog "$name"
+        else
+            stop_quota_watchdog "$name"
+        fi
     fi
-    if is_hard_quota "$name" && ! is_ssh_running "$name"; then unmount_hard_quota "$name"; fi
+    if is_hard_quota "$name" && ! is_ssh_running "$name" && [[ ! -f "$META_DIR/$name.quota.exceeded" ]]; then
+        unmount_hard_quota "$name"
+    fi
 }
 
 delete_codespace() {
@@ -6100,28 +7082,20 @@ cli_codespace() {
     (
         unset LD_PRELOAD
         mkdir -p "$PREFIX/tmp"
-        export HOME=/root
-        export USER=root
-        export SHELL=/bin/bash
-        export TERM="${TERM:-xterm-256color}"
-        export LANG=C.UTF-8
-        export PROOT_L2S_DIR="$rootfs/.l2s"
-        export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-
+        local_proxy_args=()
         if is_proxy_enabled "$name"; then
-            export http_proxy="http://127.0.0.1:${proxy_port}"
-            export https_proxy="http://127.0.0.1:${proxy_port}"
-            export HTTP_PROXY="http://127.0.0.1:${proxy_port}"
-            export HTTPS_PROXY="http://127.0.0.1:${proxy_port}"
-            export no_proxy="localhost,127.0.0.1,::1"
-            export NO_PROXY="localhost,127.0.0.1,::1"
+            local_proxy_args+=("http_proxy=http://127.0.0.1:${proxy_port}" "https_proxy=http://127.0.0.1:${proxy_port}" \
+                "HTTP_PROXY=http://127.0.0.1:${proxy_port}" "HTTPS_PROXY=http://127.0.0.1:${proxy_port}" \
+                "no_proxy=localhost,127.0.0.1,::1" "NO_PROXY=localhost,127.0.0.1,::1")
         else
-            unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy no_proxy NO_PROXY 2>/dev/null || true
             echo -e "${YELLOW}[!] Proxy is explicitly OFF; CLI has direct network access.${RESET}"
             sleep 1
         fi
 
-        exec "$PROOT_BIN" \
+        exec env -i HOME=/root USER=root SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
+            PROOT_L2S_DIR="$rootfs/.l2s" PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            "${local_proxy_args[@]}" \
+            "$PROOT_BIN" \
             --kill-on-exit \
             --link2symlink \
             --sysvipc \
@@ -6135,14 +7109,47 @@ cli_codespace() {
             --bind=/sys \
             --bind=/dev/urandom:/dev/random \
             --bind="$rootfs/tmp:/dev/shm" \
-            --bind="$PREFIX" \
-            --bind="$PREFIX/tmp:/tmp" \
             /bin/bash
     )
 
     if is_hard_quota "$name" && ! is_running "$name"; then
         unmount_hard_quota "$name"
     fi
+    press_any_key
+}
+
+manage_filemanager_protocol() {
+    local name="$1" current choice desired was_running=0
+    current=$(cat "$META_DIR/$name.fm.scheme" 2>/dev/null || echo https)
+    [[ "$current" == https ]] || current=http
+    clear; banner
+    echo -e "${BOLD}File Explorer transport: $name${RESET}"
+    echo "Current setting: $current"
+    echo "1) HTTP  (no encryption; use only on a trusted local network)"
+    echo "2) HTTPS (self-signed certificate; browser trust warning is expected)"
+    read -rp "Choose transport [1/2, Enter keeps current]: " choice
+    case "$choice" in
+        1) desired=http ;;
+        2) desired=https ;;
+        "") desired="$current" ;;
+        *) echo "Invalid selection."; press_any_key; return 1 ;;
+    esac
+    printf '%s\n' "$desired" > "$META_DIR/$name.fm.scheme"
+    chmod 600 "$META_DIR/$name.fm.scheme" 2>/dev/null || true
+    is_filemanager_running "$name" && was_running=1
+    if [[ "$was_running" -eq 1 ]]; then
+        stop_filemanager "$name" || true
+        if ! start_filemanager "$name"; then
+            echo -e "${RED}Could not restart the file explorer with $desired.${RESET}"
+            press_any_key; return 1
+        fi
+    fi
+    echo -e "${GREEN}File Explorer transport saved: $desired${RESET}"
+    if [[ "$desired" == https ]]; then
+        echo "HTTPS uses a locally generated self-signed certificate. Verify the SHA-256 fingerprint out of band."
+        [[ -f "$META_DIR/$name.fm.fingerprint" ]] && echo "SHA-256: $(cat "$META_DIR/$name.fm.fingerprint")"
+    fi
+    [[ -f "$META_DIR/$name.quota.exceeded" ]] && echo "The recovery explorer will use this setting while the quota is exceeded."
     press_any_key
 }
 
@@ -6161,12 +7168,13 @@ show_codespace_info() {
         [[ -n "$used_mb" && "$used_mb" -gt "$quota_mb" ]] && over_quota=1
     fi
     if is_filemanager_running "$name"; then
-        echo -e "  File Manager: ${GREEN}RUNNING${RESET} (recovery mode - http://127.0.0.1:${port:-?})"
+        local fm_url; fm_url=$(cat "$META_DIR/$name.fm.url" 2>/dev/null || filemanager_url "$name")
+        echo -e "  File Explorer: ${GREEN}RUNNING${RESET} (recovery mode - ${fm_url})"
     elif [[ "$over_quota" -eq 1 ]]; then
         if command -v php >/dev/null 2>&1; then
-            echo -e "  File Manager: ${RED}NOT RUNNING${RESET} (over quota, but it failed to start - check $META_DIR/$name.fm.log)"
+            echo -e "  File Explorer: ${RED}NOT RUNNING${RESET} (over quota, but it failed to start - check $META_DIR/$name.fm.log)"
         else
-            echo -e "  File Manager: ${RED}NOT RUNNING${RESET} (over quota, but 'php' is not installed - run: pkg install php)"
+            echo -e "  File Explorer: ${RED}NOT RUNNING${RESET} (over quota, but 'php' is not installed - run: pkg install php)"
         fi
     fi
     echo -e "  Proxy:   $(proxy_status_colored "$name")"
@@ -6214,6 +7222,7 @@ manage_codespaces_menu() {
             back) return ;;
             cli) [[ $idx -lt ${#names[@]} ]] && cli_codespace "${names[$idx]}" ;;
             ssh) [[ $idx -lt ${#names[@]} ]] && manage_ssh_access_cli "${names[$idx]}" ;;
+            fmprotocol) [[ $idx -lt ${#names[@]} ]] && manage_filemanager_protocol "${names[$idx]}" ;;
             select)
                 if [[ $idx -eq ${#names[@]} ]]; then create_codespace
                 elif [[ $idx -eq $(( ${#names[@]} + 1 )) ]]; then import_codespace
@@ -6355,6 +7364,20 @@ admin_prepare_terminal() {
     if is_proxy_enabled "$name"; then start_network_proxy "$name" || return 1; else stop_network_proxy "$name"; fi
 }
 
+admin_start_filemanager() {
+    local name="$1" rootfs="$CODESPACES_DIR/$1" url
+    [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$rootfs" && ! -L "$rootfs" ]] || { echo "Unknown or unsafe codespace" >&2; return 1; }
+    ensure_quota_files "$name"
+    if is_hard_quota "$name" && ! is_quota_image_mounted "$name"; then
+        mount_hard_quota "$name" || { echo "Could not mount the codespace quota filesystem" >&2; return 1; }
+    fi
+    start_filemanager "$name" || { echo "Could not start File Explorer. Check $META_DIR/$name.fm.log and $META_DIR/$name.fmproxy.log" >&2; return 1; }
+    url=$(cat "$META_DIR/$name.fm.url" 2>/dev/null || filemanager_url "$name")
+    [[ "$url" == http://* || "$url" == https://* ]] || { echo "File Explorer URL is invalid" >&2; return 1; }
+    printf '%s
+' "$url"
+}
+
 admin_action_dispatch() {
     local action="${2:-}" name="${3:-}"
     case "$action" in
@@ -6373,6 +7396,7 @@ admin_action_dispatch() {
         export) admin_export_codespace "$name" "${4:-}" ;;
         import-staged) admin_import_staged "$name" "${4:-}" ;;
         prepare-terminal) admin_prepare_terminal "$name" ;;
+        filemanager-start) admin_start_filemanager "$name" ;;
         *) echo "Unknown admin action" >&2; return 2 ;;
     esac
 }
