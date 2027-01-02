@@ -789,9 +789,9 @@ device_ipv4_records() {
 admin_panel_enabled() { [[ "$(cat "$META_DIR/admin.enabled" 2>/dev/null)" == "on" ]]; }
 
 ensure_admin_server_script() {
-    local marker="$BASE_DIR/.admin_server_v17"
+    local marker="$BASE_DIR/.admin_server_v18"
     if [[ -f "$ADMIN_SERVER_SCRIPT" && -f "$marker" ]]; then return 0; fi
-    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v17.
+    # An older server process cannot load updated dashboard routes just because its source file was replaced. Stop it before installing v18.
     if [[ -f "$META_DIR/admin.pid" ]]; then
         stop_admin_panel >/dev/null 2>&1 || true
     fi
@@ -865,7 +865,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid
 </head><body>
 <section id="login"><div class="login-card"><div class="brand"><div class="brand-mark">TS</div><div><h1>TermuxCodeSpace</h1><p>LOCAL ADMIN CONSOLE</p></div></div><h2>Admin sign in</h2><p class="muted" style="font-size:13px">Enter the randomly generated panel credential shown in Termux.</p><form id="loginForm"><label for="password">Admin credential</label><input id="password" type="password" autocomplete="current-password" required autofocus><button class="primary" type="submit">Unlock dashboard</button></form><div class="error" id="loginError"></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div></section>
 <section id="app"><header class="topbar"><div class="brand"><div class="brand-mark">TS</div><div><h1>TermuxCodeSpace</h1><p>ADMIN CONSOLE</p></div></div><div class="top-right"><span class="lan-tag">● WI-FI LAN ONLY</span><button class="quiet small" id="logoutBtn">Sign out</button></div></header>
-<div class="layout"><aside><div class="nav-label">WORKSPACE</div><button class="nav active" data-page="overview"><span class="ico">◫</span>Overview</button><button class="nav" data-page="spaces"><span class="ico">▦</span>Codespaces</button><button class="nav" data-page="transfers"><span class="ico">⇅</span>Exports & imports</button><button class="nav" data-page="logs"><span class="ico">≋</span>Network logs</button><button class="nav" data-page="terminal"><span class="ico">›_</span>Terminal</button><div class="nav-label" style="margin-top:18px">SYSTEM</div><button class="nav" data-page="settings"><span class="ico">⚙</span>Settings</button></aside>
+<div class="layout"><aside><div class="nav-label">WORKSPACE</div><button class="nav active" data-page="overview"><span class="ico">◫</span>Overview</button><button class="nav" data-page="spaces"><span class="ico">▦</span>Codespaces</button><button class="nav" data-page="transfers"><span class="ico">⇅</span>Exports & imports</button><button class="nav" data-page="logs"><span class="ico">≋</span>Logs</button><button class="nav" data-page="terminal"><span class="ico">›_</span>Terminal</button><div class="nav-label" style="margin-top:18px">SYSTEM</div><button class="nav" data-page="settings"><span class="ico">⚙</span>Settings</button></aside>
 <main>
 <div id="actionActivity" class="card action-activity hidden" aria-live="polite" aria-atomic="true"></div>
 <div id="page-overview" class="page"><div class="page-head"><div><h2>Overview</h2><p>Manage your local codespaces from another device on the same Wi-Fi.</p></div><button class="primary" onclick="openCreate()">＋ New codespace</button></div><div class="notice">Panel access is restricted to this phone's Wi-Fi IP. Keep this credential private and use a trusted local network. Use the Files action on a codespace to open its authenticated workspace explorer, where you can download files or create time-limited share links. SSH sharing binds to a detected LAN IPv4 address and uses a unique unprivileged port per codespace. Do not configure router port forwarding.</div><div class="stats"><div class="stat"><div class="label">Total codespaces</div><div class="value" id="statTotal">0</div><div class="sub">Managed environments</div></div><div class="stat"><div class="label">Running</div><div class="value" id="statRunning">0</div><div class="sub">Active code-server instances</div></div><div class="stat"><div class="label">Proxy enabled</div><div class="value" id="statProxy">0</div><div class="sub">Network logging available</div></div><div class="stat"><div class="label">Panel status</div><div class="value" style="font-size:20px;color:var(--accent)">ONLINE</div><div class="sub">Authenticated session</div></div></div><div class="card"><div class="card-head"><div><h3>Codespace activity</h3><p>Quick actions for your environments</p></div><button class="small" onclick="showPage('spaces')">View all →</button></div><div id="overviewSpaces"></div></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
@@ -877,7 +877,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid
 <div class="toolbar" style="margin-top:14px"><div class="field" style="flex:1"><label for="transferImportName">New codespace name</label><input id="transferImportName" maxlength="48" placeholder="my-imported-space" pattern="[A-Za-z0-9_-]+"></div><button class="primary" id="startImportBtn" type="button" onclick="importSpace()">Import archive</button></div>
 <p class="muted" style="font-size:12px;line-height:1.5;margin:12px 0 0">The archived codeserver password is preserved. Existing codespace names are never overwritten. Only import archives you trust.</p></div>
 <div class="card"><div class="card-head"><div><h3>Saved exports</h3><p>Archives are stored privately on the phone and can be downloaded again to this device.</p></div><button class="small danger" onclick="deleteAllExports()">Delete all exports</button></div><div id="savedExports" class="table-wrap"><div class="empty">No saved exports yet.</div></div></div><div class="footer">Made By Aryan Giri | giriary694-a11y</div></div>
-<div id="page-logs" class="page hidden"><div class="page-head"><div><h2>Network logs</h2><p>HTTP requests and HTTPS CONNECT domains recorded by each codespace proxy.</p></div><button class="small" onclick="loadLogs()">↻ Refresh</button></div><div class="card"><div class="toolbar"><div class="field" style="min-width:220px"><label for="logSpace">Codespace</label><select id="logSpace"></select></div><div class="field"><label for="logLimit">Lines</label><select id="logLimit"><option>100</option><option selected>250</option><option>500</option></select></div><div style="align-self:end"><span id="logProxyStatus" class="pill off">Proxy off</span></div></div><pre class="log-box" id="logOutput">Choose a codespace to view its network log.</pre></div><div class="footer">Logs are per-codespace and stored locally on the phone.</div></div>
+<div id="page-logs" class="page hidden"><div class="page-head"><div><h2>Codespace logs</h2><p>Inspect proxy traffic, SSH daemon events and login attempts, code-server output, File Explorer and quota logs. The selected view refreshes automatically.</p></div><button class="small" onclick="loadLogs()">↻ Refresh</button></div><div class="card"><div class="toolbar"><div class="field" style="min-width:180px"><label for="logSpace">Codespace</label><select id="logSpace"></select></div><div class="field" style="min-width:190px"><label for="logType">Log source</label><select id="logType"><option value="all">All logs</option><option value="proxy">Proxy traffic and runtime</option><option value="ssh">SSH daemon</option><option value="ssh-auth">SSH login attempts</option><option value="codespace">Codespace / code-server</option><option value="file-explorer">File Explorer</option><option value="quota">Quota manager</option></select></div><div class="field"><label for="logLimit">Lines per source</label><select id="logLimit"><option>100</option><option selected>250</option><option>500</option></select></div><div style="align-self:end"><span id="logProxyStatus" class="pill off">Proxy off</span></div></div><div id="logPaths" class="muted" style="font-size:12px;line-height:1.7;overflow-wrap:anywhere;white-space:pre-wrap;margin:8px 0 12px">Choose a codespace to view its log paths.</div><pre class="log-box" id="logOutput">Choose a codespace to view its logs.</pre></div><div class="footer">Log files are stored locally under <code>~/.termux-codespace/meta/</code>. SSH login events are read from the OpenSSH daemon log; the page refreshes every 2 seconds while open.</div></div>
 <div id="page-terminal" class="page hidden"><div class="page-head"><div><h2>Browser terminal</h2><p>Interactive PRoot shell with ANSI rendering, cursor control, resize, selection and terminal keyboard handling.</p></div></div><div class="notice warn">PRoot is a userspace environment, not a hardened security boundary. The browser terminal runs commands inside the selected codespace with its configured mounts.</div><div class="card"><div class="toolbar"><div class="field" style="min-width:190px"><label for="terminalSpace">Codespace for new session</label><select id="terminalSpace"></select></div><button class="primary" id="terminalConnect">＋ New session</button><div class="field" style="min-width:190px"><label for="terminalSessionSelect">Active terminal session</label><select id="terminalSessionSelect"><option value="">No sessions</option></select></div><button class="small danger" id="terminalDisconnect" disabled>Close session</button><span class="pill off" id="terminalStatus">Disconnected</span></div><div class="terminal" style="margin-top:14px"><div class="terminal-top"><span id="terminalLabel">No active session</span><span id="terminalTransportLabel">xterm.js · PTY</span></div><div id="terminalMount" class="terminal-mount" aria-label="Interactive shell terminal"></div><div class="terminal-keybar" aria-label="Mobile terminal keys"><button type="button" data-terminal-key="CTRL" aria-pressed="false">CTRL</button><button type="button" data-terminal-key="ESC">ESC</button><button type="button" data-terminal-key="TAB">TAB</button><button type="button" data-terminal-key="UP">↑</button><button type="button" data-terminal-key="DOWN">↓</button><button type="button" data-terminal-key="LEFT">←</button><button type="button" data-terminal-key="RIGHT">→</button><button type="button" data-terminal-key="HOME">HOME</button><button type="button" data-terminal-key="END">END</button><button type="button" data-terminal-key="PGUP">PGUP</button><button type="button" data-terminal-key="PGDN">PGDN</button></div></div><p class="muted" style="font-size:12px;margin:10px 2px 0">Tap CTRL, then tap or type the next key (for example CTRL then C sends Ctrl+C). Switch sessions from the selector without terminating them. Close session kills its shell and child processes.</p></div><div class="footer">Up to 8 terminal sessions can be open at once. Sessions are restored after a browser refresh and closed on sign out or server shutdown.</div></div>
 <div id="page-settings" class="page hidden"><div class="page-head"><div><h2>Settings & credentials</h2><p>Control access to this LAN admin panel.</p></div></div><div class="card"><div class="card-head"><div><h3>Admin credential</h3><p>Generate a new random credential and revoke the current one.</p></div><span class="pill on">Protected</span></div><p class="muted" style="font-size:13px;line-height:1.6">The credential is stored in Termux's private app data with restrictive file permissions. Rotating it invalidates existing browser sessions and terminal sessions.</p><button class="danger" id="revokeAdmin">Revoke & generate new credential</button></div><div class="card"><h3 style="margin:0 0 10px">Network & transport</h3><p class="muted" style="font-size:13px;line-height:1.7;margin:0">Choose the network interface and HTTP or HTTPS mode from the Termux menu when enabling this panel. HTTP is plaintext: credentials, session cookies and terminal traffic are not encrypted, so use it only on a trusted private home network. For HTTPS, the panel uses a loopback HTTP backend and the <a href="https://github.com/giriaryan694-a11y/http2https" target="_blank" rel="noopener noreferrer">http2https</a> reverse proxy for browser-facing TLS. Do not expose either port through router forwarding or public Wi-Fi.</p></div><div class="footer">Made By Aryan Giri | giriaryan694-a11y</div></div>
 </main></div></section>
@@ -896,9 +896,9 @@ function toast(msg){$('toast').textContent=msg;$('toast').classList.remove('hidd
 function modal(title,body,buttons){$('modalContent').innerHTML=`<h3>${title}</h3>${body}<div class="modal-actions">${buttons}</div>`;$('modal').classList.remove('hidden')}
 function closeModal(){$('modal').classList.add('hidden')}
 async function api(path,options={}){const headers={'Content-Type':'application/json',...(options.headers||{})};if(csrf&&options.method&&options.method!=='GET')headers['X-CSRF-Token']=csrf;const res=await fetch(path,{credentials:'same-origin',...options,headers});let data={};try{data=await res.json()}catch{}if(res.status===401){showLogin();throw new Error(data.error||'Session expired')}if(!res.ok)throw new Error(data.error||`Request failed (${res.status})`);return data}
-function showLogin(){$('app').style.display='none';$('login').style.display='grid';csrf='';stopPolling();terminalSessions.clear();terminalSessionsLoaded=false;terminalSessionsLoadPromise=null;termId='';if(transferPollTimer){clearInterval(transferPollTimer);transferPollTimer=null;}}
+function showLogin(){$('app').style.display='none';$('login').style.display='grid';csrf='';stopPolling();if(logTimer){clearInterval(logTimer);logTimer=null}terminalSessions.clear();terminalSessionsLoaded=false;terminalSessionsLoadPromise=null;termId='';if(transferPollTimer){clearInterval(transferPollTimer);transferPollTimer=null;}}
 function showApp(){$('login').style.display='none';$('app').style.display='block';}
-function showPage(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$('page-'+page).classList.remove('hidden');document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));if(page==='logs')loadLogs();if(page==='terminal'){fillSpaceSelects();restoreTerminalSessions()}if(page==='transfers'){refreshTransfers();startTransferPolling();}}
+function showPage(page){document.querySelectorAll('.page').forEach(p=>p.classList.add('hidden'));$('page-'+page).classList.remove('hidden');document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('active',n.dataset.page===page));if(logTimer){clearInterval(logTimer);logTimer=null}if(page==='logs'){loadLogs();logTimer=setInterval(()=>{if(!document.hidden)loadLogs(true)},2000)}if(page==='terminal'){fillSpaceSelects();restoreTerminalSessions()}if(page==='transfers'){refreshTransfers();startTransferPolling();}}
 async function init(){try{const s=await api('/api/session');if(s.authenticated){csrf=s.csrf;showApp();await loadState();await restoreActionJobs()}else showLogin()}catch{showLogin()}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/api/login',{method:'POST',body:JSON.stringify({password:$('password').value})});csrf=d.csrf;$('password').value='';showApp();await loadState();await restoreActionJobs()}catch(err){$('loginError').textContent=err.message}});
 $('logoutBtn').onclick=async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}catch{}showLogin()};
@@ -929,7 +929,8 @@ function trackActionJob(job){activeActionJobs.set(job.id,job);lastActionJob=null
 async function pollActionJob(id){while(activeActionJobs.has(id)){try{const job=await api(`/api/action/status?id=${encodeURIComponent(id)}`);activeActionJobs.set(id,job);lastActionJob=null;renderActionActivity();if(['complete','failed'].includes(job.status)){activeActionJobs.delete(id);lastActionJob=job;renderActionActivity();await loadState();if(['ssh-enable','ssh-only'].includes(job.action)){try{const info=await api(`/api/ssh-info?name=${encodeURIComponent(job.name)}`);showSshDetails(info)}catch(e){toast(e.message)}}else if(job.password)showSecret(`${job.name} ${job.action==='create'?'created':'credential rotated'}`,job.password,job.action==='create'?`Code-server URL: http://${location.hostname}:${job.port}\nSave this credential. It is stored privately on the phone.`:'Code-server and recovery manager now use this new credential.');toast(job.message||(job.status==='complete'?'Action completed':job.error||'Action failed'));return}}catch(e){if(String(e.message).includes('Session expired')||!csrf){activeActionJobs.delete(id);renderActionActivity();return}if(String(e.message).includes('Action not found')){lastActionJob={...(activeActionJobs.get(id)||{}),status:'failed',stage_label:'Backend no longer has this job',error:e.message};activeActionJobs.delete(id);renderActionActivity();toast(e.message);return}const current=activeActionJobs.get(id);if(current){activeActionJobs.set(id,{...current,stage_label:'Connection interrupted; retrying backend status…'});renderActionActivity()}}await new Promise(resolve=>setTimeout(resolve,1100))}}
 async function submitSpaceAction(payload){const d=await api('/api/action',{method:'POST',body:JSON.stringify(payload)});if(!d.id)throw new Error('Backend did not return an action ID');trackActionJob(d)}
 async function spaceAction(name,action,extra={}){if(actionForSpace(name)){toast(`Live status for ${name} is shown in Backend activity`);return}try{await submitSpaceAction({action,name,...extra})}catch(e){toast(e.message)}}
-async function openFileExplorer(name){const popup=window.open('about:blank','_blank');try{const d=await api('/api/file-explorer',{method:'POST',body:JSON.stringify({name})});if(!d.url)throw new Error('Backend did not return a File Explorer URL');if(popup){popup.location.replace(d.url);}else{window.location.assign(d.url);}const loginHint=d.auth==='ssh'?'SSH password':'codespace password';if(d.fingerprint)toast(`File Explorer ready. Sign in with the ${loginHint}. HTTPS SHA-256 fingerprint: ${d.fingerprint}`);else toast(`File Explorer ready. Sign in with the ${loginHint}.`);}catch(e){if(popup)popup.close();toast(e.message)}}
+function openFileExplorer(name){modal('Open File Explorer',`<p>Choose how this browser should connect to the selected codespace.</p><div class="notice"><strong>HTTPS</strong> encrypts traffic but uses a locally generated self-signed certificate, so verify its fingerprint and expect a browser trust warning on first use.</div><div class="notice warn" style="margin-top:10px"><strong>HTTP</strong> has no transport encryption. Use it only on a trusted private Wi-Fi or hotspot network. Do not use it on public Wi-Fi.</div>`,`<button onclick="closeModal()">Cancel</button><button onclick="launchFileExplorer('${esc(name)}','http')">Use HTTP</button><button class="primary" onclick="launchFileExplorer('${esc(name)}','https')">Use HTTPS</button>`)}
+async function launchFileExplorer(name,scheme){closeModal();const popup=window.open('about:blank','_blank');try{const d=await api('/api/file-explorer',{method:'POST',body:JSON.stringify({name,scheme})});if(!d.url)throw new Error('Backend did not return a File Explorer URL');if(popup){popup.location.replace(d.url);}else{window.location.assign(d.url);}const loginHint=d.auth==='ssh'?'SSH password':'codespace password';if(d.fingerprint)toast(`File Explorer ready. Sign in with the ${loginHint}. HTTPS SHA-256 fingerprint: ${d.fingerprint}`);else toast(`File Explorer ready over HTTP. Sign in with the ${loginHint}.`);}catch(e){if(popup)popup.close();toast(e.message)}}
 async function manageSsh(name){const s=spaces.find(x=>x.name===name);if(!s)return;if(s.ssh_enabled&&s.ssh_running){try{showSshDetails(await api(`/api/ssh-info?name=${encodeURIComponent(name)}`))}catch(e){toast(e.message)}return}const message=s.ssh_enabled?'Restart the SSH-only listener for this codespace?':'Enable SSH-only access with an SSH listener bound to 0.0.0.0 (all IPv4 interfaces)? This grants a root shell inside the PRoot codespace. Use trusted networks only and do not expose the port to the Internet.';if(!confirm(message))return;await spaceAction(name,'ssh-enable')}
 function showSshDetails(d){const command=`ssh -p ${d.port} ${d.user}@${d.host}`,textValue=`${command}\nPassword: ${d.password}`;const bindList=(d.hosts||[]).map(x=>esc(x)).join(', ');const modeText=d.ssh_only?'SSH-only mode is active; the web editor is stopped.':(d.web_running?'SSH is active alongside the web editor.':'The web editor is currently stopped.');const switchButton=!d.ssh_only&&d.web_running?`<button onclick="switchSshOnly('${esc(d.name)}')">Switch to SSH-only</button>`:'';modal(`SSH access · ${esc(d.name)}`,`<p>${d.running?'SSH listener is running.':'SSH is enabled, but the listener is currently stopped.'} ${modeText} The SSH daemon binds to <code>${esc(d.bind_address||'0.0.0.0')}</code> on all IPv4 interfaces. Any device that can reach this port can attempt authentication. It grants root-equivalent access inside the PRoot environment; PRoot is not a security boundary.</p><p><strong>Connection:</strong> <code>${esc(command)}</code></p><p class="muted">Client address: ${bindList||esc(d.host)} · Listener: ${esc(d.bind_address||'0.0.0.0')}</p><div class="secret" id="secretValue">${esc(textValue)}</div><p class="muted">The SSH password is separate from the code-server password. Keep it private.</p>`,`<button class="danger" onclick="disableSsh('${esc(d.name)}')">Disable SSH</button>${switchButton}<button onclick="closeModal()">Close</button><button class="primary" onclick="copySecret()">Copy connection details</button>`)}
 async function switchSshOnly(name){if(!confirm(`Stop the web editor for ${name} and leave SSH as the only codespace access service?`))return;closeModal();await spaceAction(name,'ssh-only')}
@@ -968,8 +969,9 @@ function openCreate(){modal('Create codespace',`<div class="field"><label>Name</
 async function createSpace(){const name=$('newName').value.trim(),quota=Number($('newQuota').value||0);if(!/^[A-Za-z0-9_-]{1,48}$/.test(name)){toast('Use 1–48 letters, numbers, _ or -');return}if(!Number.isInteger(quota)||quota<0||quota>100000){toast('Invalid quota');return}closeModal();try{await submitSpaceAction({action:'create',name,quota})}catch(e){toast(e.message)}}
 function showSecret(title,secret,description){modal(title,`<p>${esc(description).replace(/\n/g,'<br>')}</p><div class="secret" id="secretValue">${esc(secret)}</div><p class="muted">Copy this now. The old credential has been revoked.</p>`,`<button onclick="closeModal()">Close</button><button class="primary" onclick="copySecret()">Copy credential</button>`)}
 async function copySecret(){try{await navigator.clipboard.writeText($('secretValue').textContent);toast('Credential copied')}catch{toast('Clipboard unavailable; select and copy it manually')}}
-$('logSpace').onchange=loadLogs;$('logLimit').onchange=loadLogs;
-async function loadLogs(){if(!$('logSpace').value){$('logOutput').textContent='No codespaces available.';return}try{const name=$('logSpace').value,limit=$('logLimit').value,d=await api(`/api/logs?name=${encodeURIComponent(name)}&limit=${limit}`);$('logOutput').textContent=d.lines||'No network activity logged yet.';$('logProxyStatus').textContent=d.proxy?'Proxy on':'Proxy off';$('logProxyStatus').className='pill '+(d.proxy?'on':'off');$('logOutput').scrollTop=$('logOutput').scrollHeight}catch(e){$('logOutput').textContent=e.message}}
+let logsLoading=false;
+$('logSpace').onchange=loadLogs;$('logLimit').onchange=loadLogs;$('logType').onchange=loadLogs;
+async function loadLogs(silent=false){if(logsLoading)return;if(!$('logSpace').value){$('logOutput').textContent='No codespaces available.';$('logPaths').textContent='';return}logsLoading=true;try{const name=$('logSpace').value,limit=$('logLimit').value,type=$('logType').value,d=await api(`/api/logs?name=${encodeURIComponent(name)}&limit=${limit}&type=${encodeURIComponent(type)}`);$('logOutput').textContent=d.lines||d.message||'No entries in this log yet.';$('logPaths').textContent=(d.paths||[]).map(p=>`${p.label}: ${p.path}${p.exists?'':' (not created yet)'}`).join('\n');const statusLabel=(type==='ssh'||type==='ssh-auth')?(d.ssh_running?'SSH listener on':'SSH listener off'):(type==='proxy'||type==='all'?(d.proxy?'Proxy on':'Proxy off'):(type==='codespace'?'Codespace log':type==='file-explorer'?'File Explorer log':'Quota log'));$('logProxyStatus').textContent=statusLabel;$('logProxyStatus').className='pill '+((type==='ssh'||type==='ssh-auth')? (d.ssh_running?'on':'off') : ((type==='proxy'||type==='all')?(d.proxy?'on':'off'):'on'));$('logOutput').scrollTop=$('logOutput').scrollHeight}catch(e){$('logOutput').textContent=e.message;if(!silent)$('logPaths').textContent=''}finally{logsLoading=false}}
 $('terminalConnect').onclick=()=>connectTerminal($('terminalSpace').value);$('terminalDisconnect').onclick=disconnectTerminal;$('terminalSessionSelect').onchange=()=>activateTerminalSession($('terminalSessionSelect').value);
 function initTerminalUI(){
  if(terminal)return true;
@@ -1658,9 +1660,9 @@ class PanelState:
             elif action in {"ssh-enable", "ssh-only"}:
                 ssh_state = self.space_state(name)
                 if not ssh_state.get("ssh_enabled") or not ssh_state.get("ssh_running") or not ssh_state.get("ssh_port"):
-                    raise RuntimeError("SSH was enabled, but the listener did not become ready. Check the codespace SSH log.")
+                    raise RuntimeError("SSH was enabled, but the listener did not become ready. SSH log: " + str(self.meta / f"{name}.ssh.log"))
                 if not ssh_state.get("ssh_only") or ssh_state.get("running"):
-                    raise RuntimeError("SSH started, but the web editor could not be stopped for SSH-only mode.")
+                    raise RuntimeError("SSH started, but the web editor could not be stopped for SSH-only mode. SSH log: " + str(self.meta / f"{name}.ssh.log"))
             elif action == "ssh-disable":
                 if self.space_state(name).get("ssh_running"):
                     raise RuntimeError("SSH disable completed, but the listener is still running.")
@@ -1728,23 +1730,52 @@ class PanelState:
         quota_mode = read("quota.mode", "soft")
         if quota_mode not in {"soft", "hard"}:
             quota_mode = "soft"
-        ssh_running = False
+        ssh_port = read("sshport")
+        if not ssh_port.isdigit() or not 1024 <= int(ssh_port) <= 65535:
+            ssh_port = ""
+
+        # The saved launcher PID can legitimately have a PRoot command line
+        # instead of the original shell-script name after exec(). Check the
+        # kernel's listening-socket table for the reserved port. This avoids
+        # making a dummy SSH connection, which would pollute auth logs with
+        # health-check disconnects and look like a failed login attempt.
         ssh_pidfile = self.meta / f"{name}.ssh.pid"
+        ssh_pid_alive = False
         try:
             ssh_pid = int(ssh_pidfile.read_text(encoding="utf-8").strip())
             os.kill(ssh_pid, 0)
-            ssh_cmdline = Path(f"/proc/{ssh_pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
-            ssh_running = str(self.meta / f"{name}.ssh.launcher.sh") in ssh_cmdline or "sshd -D -e -f /etc/ssh/sshd_config.codespace" in ssh_cmdline
+            ssh_pid_alive = True
         except (OSError, ValueError):
-            ssh_running = False
-        if not ssh_running:
+            ssh_pid_alive = False
+
+        ssh_port_listening = False
+        if ssh_port:
+            try:
+                for tcp_line in Path("/proc/net/tcp").read_text(encoding="ascii", errors="replace").splitlines()[1:]:
+                    fields = tcp_line.split()
+                    if len(fields) < 4 or fields[3] != "0A":
+                        continue
+                    local_port = int(fields[1].rsplit(":", 1)[1], 16)
+                    if local_port == int(ssh_port):
+                        ssh_port_listening = True
+                        break
+            except (OSError, ValueError, IndexError):
+                # Fallback only when the kernel socket table cannot be read.
+                if ssh_pid_alive:
+                    try:
+                        cmdline = Path(f"/proc/{ssh_pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+                        ssh_port_listening = str(self.meta / f"{name}.ssh.launcher.sh") in cmdline or "sshd -D -e -f /etc/ssh/sshd_config.codespace" in cmdline
+                    except OSError:
+                        ssh_port_listening = False
+
+        # Require the saved launcher process and an actual listener on its
+        # reserved port; a random service occupying that port is not SSH.
+        ssh_running = bool(ssh_pid_alive and ssh_port_listening)
+        if not ssh_pid_alive and not ssh_running:
             try:
                 ssh_pidfile.unlink()
             except OSError:
                 pass
-        ssh_port = read("sshport")
-        if not ssh_port.isdigit() or not 1024 <= int(ssh_port) <= 65535:
-            ssh_port = ""
         return {"name": name, "running": running, "proxy": proxy, "netmode": read("netmode", "open"), "port": read("port"), "quota": int(quota), "quota_mode": quota_mode, "ssh_enabled": read("sshenabled", "off") == "on", "ssh_running": ssh_running, "ssh_port": ssh_port, "ssh_only": read("sshonly", "off") == "on"}
 
     @staticmethod
@@ -2602,6 +2633,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/logs":
             q = urllib.parse.parse_qs(parsed.query)
             name = (q.get("name") or [""])[0]
+            category = (q.get("type") or ["all"])[0]
             try:
                 limit = max(1, min(500, int((q.get("limit") or [250])[0])))
             except ValueError:
@@ -2609,14 +2641,57 @@ class Handler(BaseHTTPRequestHandler):
             if not STATE.valid_name(name):
                 self.send_json(400, {"error": "Unknown codespace"})
                 return
-            log = STATE.meta / f"{name}.netlog"
-            try:
-                with log.open("r", encoding="utf-8", errors="replace") as f:
-                    lines = deque(f, maxlen=limit)
-                content = "".join(lines)
-            except OSError:
-                content = ""
-            self.send_json(200, {"lines": content, "proxy": STATE.space_state(name)["proxy"]})
+
+            log_map = {
+                "proxy": [("Proxy traffic", f"{name}.netlog"), ("Proxy runtime", f"{name}.proxy.log")],
+                "ssh": [("SSH daemon", f"{name}.ssh.log")],
+                "codespace": [("Codespace / code-server", f"{name}.log")],
+                "file-explorer": [("File Explorer PHP", f"{name}.fm.log"), ("File Explorer transport", f"{name}.fmproxy.log")],
+                "quota": [("Quota manager", f"{name}.quota.log")],
+            }
+            if category == "all":
+                selected = sum(log_map.values(), [])
+            elif category == "ssh-auth":
+                selected = [("SSH login attempts (filtered from SSH daemon log)", f"{name}.ssh.log")]
+            elif category in log_map:
+                selected = log_map[category]
+            else:
+                self.send_json(400, {"error": "Unknown log category"})
+                return
+
+            auth_pattern = re.compile(
+                r"(failed password|accepted password|invalid user|authentication failure|"
+                r"maximum authentication attempts|disconnected from authenticating user|"
+                r"connection closed by authenticating user|break-in attempt|userauth)",
+                re.IGNORECASE,
+            )
+            combined = []
+            paths = []
+            for label, filename in selected:
+                log_path = STATE.meta / filename
+                paths.append({"label": label, "path": str(log_path), "exists": log_path.is_file()})
+                try:
+                    with log_path.open("r", encoding="utf-8", errors="replace") as handle:
+                        if category == "ssh-auth":
+                            source_lines = deque((line for line in handle if auth_pattern.search(line)), maxlen=limit)
+                        else:
+                            source_lines = deque(handle, maxlen=limit)
+                except OSError:
+                    source_lines = deque()
+                if category == "all":
+                    combined.extend(f"[{label}] {line.rstrip()}\n" for line in source_lines)
+                else:
+                    combined.extend(source_lines)
+            content = "".join(combined)
+            state = STATE.space_state(name)
+            self.send_json(200, {
+                "lines": content,
+                "proxy": state["proxy"],
+                "category": category,
+                "paths": paths,
+                "ssh_running": state.get("ssh_running", False),
+                "message": "No matching SSH login attempts recorded yet." if category == "ssh-auth" and not content else "",
+            })
             return
         if parsed.path == "/api/terminal/list":
             with STATE.lock:
@@ -2703,10 +2778,20 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/file-explorer":
             name = str(body.get("name", ""))
+            scheme = str(body.get("scheme", "https")).lower()
             if not STATE.valid_name(name):
                 self.send_json(400, {"error": "Unknown codespace"})
                 return
+            if scheme not in {"http", "https"}:
+                self.send_json(400, {"error": "File Explorer transport must be http or https"})
+                return
             try:
+                scheme_file = STATE.meta / f"{name}.fm.scheme"
+                scheme_file.write_text(scheme + "\n", encoding="utf-8")
+                try:
+                    os.chmod(scheme_file, 0o600)
+                except OSError:
+                    pass
                 STATE.run_action("filemanager-start", name, timeout=120)
                 url_file = STATE.meta / f"{name}.fm.url"
                 url = url_file.read_text(encoding="utf-8").strip() if url_file.is_file() else ""
@@ -2718,7 +2803,8 @@ class Handler(BaseHTTPRequestHandler):
                 file_auth = auth_file.read_text(encoding="utf-8").strip() if auth_file.is_file() else "code-server"
                 self.send_json(200, {"ok": True, "name": name, "url": url, "fingerprint": fingerprint, "auth": file_auth, "message": "File Explorer is ready."})
             except (RuntimeError, OSError, ValueError) as exc:
-                self.send_json(400, {"error": str(exc)[:900]})
+                log_paths = [str(STATE.meta / f"{name}.fm.log"), str(STATE.meta / f"{name}.fmproxy.log")]
+                self.send_json(400, {"error": (str(exc) + "\nFile Explorer logs: " + " | ".join(log_paths))[:1200]})
             return
 
         if parsed.path == "/api/transfer/cancel":
@@ -5757,7 +5843,7 @@ is_filemanager_running() {
 }
 
 start_filemanager() {
-    local name="$1" rootfs="$CODESPACES_DIR/$1" workspace="$CODESPACES_DIR/$1/root" port pass scheme backend bind_ip runtime cert key fingerprint running_scheme running_auth
+    local name="$1" rootfs="$CODESPACES_DIR/$1" workspace="$CODESPACES_DIR/$1/root" port pass scheme backend bind_ip runtime cert key fingerprint running_scheme running_auth fm_log proxy_log openssl_conf openssl_bin san_output
     # Refuse symlinked roots. Otherwise a changed /root symlink could redirect
     # the host-side PHP process outside the codespace before open_basedir helps.
     [[ "$name" =~ ^[A-Za-z0-9_-]{1,48}$ && -d "$rootfs" && ! -L "$rootfs" && -d "$workspace" && ! -L "$workspace" ]] || return 1
@@ -5780,8 +5866,13 @@ start_filemanager() {
     chmod 600 "$META_DIR/$name.fm.scheme" 2>/dev/null || true
 
     runtime="$BASE_DIR/fm-runtime/$name"
-    command -v php >/dev/null 2>&1 || { echo "PHP is required for the file explorer (pkg install php)." >&2; return 1; }
-    command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required for the file explorer front end." >&2; return 1; }
+    fm_log="$META_DIR/$name.fm.log"
+    proxy_log="$META_DIR/$name.fmproxy.log"
+    touch "$fm_log" "$proxy_log" || { echo "Cannot create File Explorer logs: $fm_log and $proxy_log" >&2; return 1; }
+    chmod 600 "$fm_log" "$proxy_log" 2>/dev/null || true
+    printf '[%s] File Explorer startup requested (transport: %s)\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$scheme" >> "$fm_log"
+    command -v php >/dev/null 2>&1 || { echo "PHP is required for the file explorer (pkg install php). Log: $fm_log" >&2; return 1; }
+    command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required for the file explorer front end. Log: $proxy_log" >&2; return 1; }
     ensure_filemanager_script
     ensure_filemanager_proxy_script
     local proxy_hash running_proxy_hash
@@ -5808,34 +5899,79 @@ start_filemanager() {
     backend=$(find_filemanager_backend_port "$name") || { echo "No free loopback backend port for the file explorer." >&2; return 1; }
 
     if [[ "$scheme" == https ]]; then
-        command -v openssl >/dev/null 2>&1 || { echo "OpenSSL is required for HTTPS (pkg install openssl)." >&2; return 1; }
+        openssl_bin=$(command -v openssl 2>/dev/null || true)
+        [[ -n "$openssl_bin" && -x "$openssl_bin" ]] || {
+            echo "OpenSSL is required for HTTPS (pkg install openssl). Checked PATH: $PATH. Log: $fm_log" >&2
+            printf '[%s] ERROR: openssl executable was not found in PATH=%s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$PATH" >> "$fm_log"
+            return 1
+        }
+        printf '[%s] OpenSSL: %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$($openssl_bin version 2>&1 | head -n 1)" >> "$fm_log"
         bind_ip=$(ssh_bind_ip 2>/dev/null || true)
         [[ -n "$bind_ip" ]] || bind_ip=$(device_ip 2>/dev/null || true)
-        [[ -n "$bind_ip" ]] || bind_ip=127.0.0.1
+        [[ "$bind_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || bind_ip=127.0.0.1
         cert="$META_DIR/$name.fm.crt"
         key="$META_DIR/$name.fm.key"
+        openssl_conf="$META_DIR/$name.fm.openssl.cnf"
         local regenerate=0
         [[ -s "$cert" && -s "$key" ]] || regenerate=1
-        if [[ "$regenerate" -eq 0 ]] && ! openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null | grep -Fq "IP Address:$bind_ip"; then
-            regenerate=1
+        if [[ "$regenerate" -eq 0 ]]; then
+            san_output=$("$openssl_bin" x509 -in "$cert" -noout -ext subjectAltName 2>>"$fm_log" || true)
+            [[ "$san_output" == *"IP Address:$bind_ip"* ]] || regenerate=1
+            "$openssl_bin" x509 -in "$cert" -noout -checkend 0 >> "$fm_log" 2>&1 || regenerate=1
+            "$openssl_bin" pkey -in "$key" -noout -check >> "$fm_log" 2>&1 || regenerate=1
         fi
         if [[ "$regenerate" -eq 1 ]]; then
             rm -f "$cert" "$key"
-            openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
-                -keyout "$key" -out "$cert" -subj "/CN=$bind_ip" \
-                -addext "subjectAltName=IP:$bind_ip,IP:127.0.0.1,DNS:localhost" \
-                >> "$META_DIR/$name.fm.log" 2>&1 || return 1
+            cat > "$openssl_conf" <<OSSL_EOF
+[req]
+prompt = no
+default_md = sha256
+distinguished_name = distinguished_name
+x509_extensions = v3_server
+
+[distinguished_name]
+CN = $bind_ip
+
+[v3_server]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+
+[alt_names]
+IP.1 = $bind_ip
+IP.2 = 127.0.0.1
+DNS.1 = localhost
+OSSL_EOF
+            chmod 600 "$openssl_conf" 2>/dev/null || true
+            printf '[%s] Generating a local self-signed certificate for %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$bind_ip" >> "$fm_log"
+            if ! "$openssl_bin" req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
+                -keyout "$key" -out "$cert" -config "$openssl_conf" -extensions v3_server -batch \
+                >> "$fm_log" 2>&1; then
+                echo "OpenSSL certificate generation failed. Full log: $fm_log" >&2
+                tail -40 "$fm_log" >&2 2>/dev/null || true
+                return 1
+            fi
             chmod 600 "$key"; chmod 644 "$cert"
+            if ! "$openssl_bin" x509 -in "$cert" -noout -checkend 0 >> "$fm_log" 2>&1 || \
+               ! "$openssl_bin" pkey -in "$key" -noout -check >> "$fm_log" 2>&1; then
+                echo "OpenSSL created an invalid certificate or private key. Full log: $fm_log" >&2
+                tail -40 "$fm_log" >&2 2>/dev/null || true
+                return 1
+            fi
         fi
-        fingerprint=$(openssl x509 -in "$cert" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2)
+        fingerprint=$("$openssl_bin" x509 -in "$cert" -noout -fingerprint -sha256 2>>"$fm_log" | cut -d= -f2)
+        if [[ -z "$fingerprint" ]]; then
+            echo "Could not read the File Explorer certificate fingerprint. Full log: $fm_log" >&2
+            tail -40 "$fm_log" >&2 2>/dev/null || true
+            return 1
+        fi
         printf '%s\n' "$fingerprint" > "$META_DIR/$name.fm.fingerprint"
     else
         cert=""; key=""
         rm -f "$META_DIR/$name.fm.fingerprint"
     fi
 
-    : > "$META_DIR/$name.fm.log"
-    chmod 600 "$META_DIR/$name.fm.log" 2>/dev/null || true
     local php_disable='exec,shell_exec,system,passthru,popen,proc_open,pcntl_exec' public_url
     public_url=$(filemanager_url "$name" | tr -d '\n')
     # The recovery browser is intentionally confined to the codespace user's
@@ -5853,19 +5989,19 @@ start_filemanager() {
     if [[ "$scheme" == https ]]; then
         nohup python3 "$FILEMANAGER_PROXY_SCRIPT" --listen 0.0.0.0 --port "$port" \
             --backend-port "$backend" --scheme https --cert "$cert" --key "$key" \
-            >> "$META_DIR/$name.fmproxy.log" 2>&1 </dev/null &
+            >> "$proxy_log" 2>&1 </dev/null &
     else
         nohup python3 "$FILEMANAGER_PROXY_SCRIPT" --listen 0.0.0.0 --port "$port" \
             --backend-port "$backend" --scheme http \
-            >> "$META_DIR/$name.fmproxy.log" 2>&1 </dev/null &
+            >> "$proxy_log" 2>&1 </dev/null &
     fi
     echo $! > "$META_DIR/$name.fmproxy.pid"
     chmod 600 "$META_DIR/$name.fmproxy.pid" "$META_DIR/$name.fmproxy.log" 2>/dev/null || true
     sleep 1
 
     if ! is_filemanager_running "$name"; then
-        echo "File explorer failed to start. Recent log:" >&2
-        tail -30 "$META_DIR/$name.fm.log" "$META_DIR/$name.fmproxy.log" 2>/dev/null >&2 || true
+        echo "File Explorer failed to start. Logs: $fm_log and $proxy_log" >&2
+        tail -30 "$fm_log" "$proxy_log" 2>/dev/null >&2 || true
         stop_filemanager "$name" >/dev/null 2>&1 || true
         return 1
     fi
@@ -6468,12 +6604,14 @@ ssh_bind_ip() {
 }
 
 start_codespace_ssh() {
-    local name="$1" rootfs="$CODESPACES_DIR/$1" port pass bind_ip launcher log="$META_DIR/$1.ssh.log" existing_wildcard=0 existing_guard=0 newly_locked=0
+    local name="$1" rootfs="$CODESPACES_DIR/$1" port pass bind_ip launcher log="$META_DIR/$1.ssh.log" existing_wildcard=0 existing_guard=0 existing_verbose=0 newly_locked=0
     [[ "$(cat "$META_DIR/$name.sshenabled" 2>/dev/null || true)" == "on" ]] || return 0
-    # Create the log before any preflight work so even package, filesystem,
-    # host-key, account, and sshd-config failures have a useful diagnostic.
-    : > "$log" || { echo "Cannot create SSH log: $log" >&2; return 1; }
+    # Preserve previous authentication events across listener restarts. The
+    # daemon uses -e, so startup diagnostics and SSH login attempts are both
+    # appended to this per-codespace log.
+    touch "$log" || { echo "Cannot create SSH log: $log" >&2; return 1; }
     chmod 600 "$log" 2>/dev/null || true
+    printf '[%s] SSH listener startup requested\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" >> "$log"
     [[ -d "$rootfs" ]] || { echo "Unknown codespace '$name'" >&2; return 1; }
     mkdir -p "$rootfs/etc/codespace" "$rootfs/usr/local/sbin" || return 1
     # SSH-only startup bypasses the interactive CLI startup path. Reconcile
@@ -6534,10 +6672,11 @@ SSHGATEEOF
         while IFS= read -r config_line; do
             [[ "$config_line" == "ListenAddress 0.0.0.0" ]] && existing_wildcard=1
             [[ "$config_line" == "ForceCommand /usr/local/sbin/codespace-ssh-guard" ]] && existing_guard=1
+            [[ "$config_line" == "LogLevel VERBOSE" ]] && existing_verbose=1
         done < "$rootfs/etc/ssh/sshd_config.codespace"
     fi
     if is_ssh_running "$name"; then
-        if [[ "$existing_wildcard" -eq 1 && "$existing_guard" -eq 1 && "$newly_locked" -eq 0 ]]; then
+        if [[ "$existing_wildcard" -eq 1 && "$existing_guard" -eq 1 && "$existing_verbose" -eq 1 && "$newly_locked" -eq 0 ]]; then
             write_quota_gate_state "$name" "$( [[ -f "$META_DIR/$name.quota.exceeded" ]] && echo 1 || echo 0 )" || true
             [[ "$(get_quota_mb "$name")" -gt 0 ]] && start_quota_watchdog "$name"
             return 0
@@ -6677,6 +6816,7 @@ HostKey /etc/ssh/ssh_host_ed25519_key
 PidFile /run/sshd-codespace.pid
 PermitRootLogin yes
 PasswordAuthentication yes
+LogLevel VERBOSE
 KbdInteractiveAuthentication no
 ChallengeResponseAuthentication no
 UsePAM no
